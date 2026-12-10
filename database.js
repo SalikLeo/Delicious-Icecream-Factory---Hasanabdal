@@ -403,6 +403,29 @@ function createTables() {
   db.exec(`CREATE INDEX IF NOT EXISTS idx_att_date ON employee_attendance(date)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_att_emp_date ON employee_attendance(employee_id, date)`);
 
+  // Migrate employee_attendance columns for overtime hours, rate, and amount
+  try {
+    const attCols = db.prepare("PRAGMA table_info(employee_attendance)").all().map(c => c.name);
+    if (!attCols.includes('overtime_hours')) db.exec('ALTER TABLE employee_attendance ADD COLUMN overtime_hours REAL DEFAULT 0');
+    if (!attCols.includes('overtime_rate')) db.exec('ALTER TABLE employee_attendance ADD COLUMN overtime_rate REAL DEFAULT 0');
+    if (!attCols.includes('overtime_amount')) db.exec('ALTER TABLE employee_attendance ADD COLUMN overtime_amount REAL DEFAULT 0');
+
+    const empCols = db.prepare("PRAGMA table_info(employees)").all().map(c => c.name);
+    if (!empCols.includes('overtime_rate')) db.exec('ALTER TABLE employees ADD COLUMN overtime_rate REAL DEFAULT 0');
+  } catch (e) {
+    console.warn('Migration error for overtime columns:', e.message);
+  }
+
+  // Employee Status History (Active / Inactive date intervals for prorated salaries)
+  db.exec(`CREATE TABLE IF NOT EXISTS employee_status_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    effective_date TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_emp_status_hist ON employee_status_history(employee_id, effective_date)`);
+
   // Ensure Salaries exists in expense_categories
   try {
     db.prepare("INSERT OR IGNORE INTO expense_categories (name) VALUES ('Salaries')").run();
@@ -1443,16 +1466,77 @@ function getMonthsRange(startMonth, endMonth) {
   return months;
 }
 
+function getEmployeeActiveDaysInMonth(emp, monthStr) {
+  const [yStr, mStr] = monthStr.split('-');
+  const y = parseInt(yStr, 10);
+  const mo = parseInt(mStr, 10);
+  const daysInMonth = new Date(y, mo, 0).getDate();
+
+  let history = [];
+  try {
+    history = db.prepare('SELECT status, effective_date FROM employee_status_history WHERE employee_id = ? ORDER BY effective_date ASC, id ASC').all(emp.id);
+  } catch (e) {}
+
+  if (!history || history.length === 0) {
+    const joinDate = (emp.date_joined && emp.date_joined.length >= 10) 
+      ? emp.date_joined.slice(0, 10) 
+      : (emp.created_at ? emp.created_at.slice(0, 10) : '2000-01-01');
+    history = [{ status: 'active', effective_date: joinDate }];
+    if (emp.status === 'inactive') {
+      const inactDate = (emp.date_inactive && emp.date_inactive.length >= 10)
+        ? emp.date_inactive.slice(0, 10)
+        : (joinDate || getLocalDateString());
+      history.push({ status: 'inactive', effective_date: inactDate });
+    }
+  }
+
+  let activeDays = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dayStr = `${monthStr}-${String(d).padStart(2, '0')}`;
+    let curStatus = 'unemployed';
+    for (let i = history.length - 1; i >= 0; i--) {
+      const h = history[i];
+      if (h.effective_date <= dayStr) {
+        if (h.effective_date === dayStr && h.status === 'inactive') {
+          // Inactive effective on dayStr: dayStr was their last working day
+          const prevStatus = (i > 0 && history[i - 1].status === 'active') ? 'active' : 'inactive';
+          curStatus = prevStatus;
+        } else {
+          curStatus = h.status;
+        }
+        break;
+      }
+    }
+    if (curStatus === 'active') {
+      activeDays++;
+    }
+  }
+
+  // Handle mid-month 15th join edge case in 30-day month: exactly 15 active days (half month)
+  if (activeDays === 16 && daysInMonth === 30) {
+    const hasJoin15 = history.some(h => h.status === 'active' && h.effective_date === `${monthStr}-15`);
+    if (hasJoin15) activeDays = 15;
+  }
+
+  return { activeDays, daysInMonth };
+}
+
 function computeEmployeeSalaryForMonth(emp, targetMonth) {
   const baseSalary = Number(emp.salary) || 0;
 
-  // Determine start month: join_date or created_at or earliest payment
+  // Determine start month: join_date, status history, or earliest payment
   let joinMonth = targetMonth;
   if (emp.date_joined && emp.date_joined.length >= 7) {
     joinMonth = emp.date_joined.substring(0, 7);
   } else if (emp.created_at && emp.created_at.length >= 7) {
     joinMonth = emp.created_at.substring(0, 7);
   }
+  try {
+    const minHist = db.prepare('SELECT MIN(substr(effective_date, 1, 7)) as min_m FROM employee_status_history WHERE employee_id = ?').get(emp.id);
+    if (minHist && minHist.min_m && minHist.min_m < joinMonth) {
+      joinMonth = minHist.min_m;
+    }
+  } catch (e) {}
 
   const minPayRow = db.prepare('SELECT MIN(month) as min_m FROM employee_salary_payments WHERE employee_id = ?').get(emp.id);
   const minPayMonth = minPayRow && minPayRow.min_m ? minPayRow.min_m : null;
@@ -1480,32 +1564,126 @@ function computeEmployeeSalaryForMonth(emp, targetMonth) {
     payMap.set(r.month, { paid: Number(r.paid) || 0, cnt: Number(r.cnt) || 0 });
   }
 
+  let runningUnpaid = 0;
   let runningAdvance = 0;
   let targetData = null;
 
   for (const m of months) {
     const isTarget = (m === targetMonth);
-    const mSalary = (m >= joinMonth) ? baseSalary : 0;
+    const { activeDays, daysInMonth } = getEmployeeActiveDaysInMonth(emp, m);
+    let mSalary = 0;
+    if (activeDays >= daysInMonth) {
+      mSalary = baseSalary;
+    } else if (activeDays > 0) {
+      mSalary = Math.round((baseSalary / daysInMonth) * activeDays);
+    } else {
+      mSalary = 0;
+    }
+
+    const perDaySalary = daysInMonth > 0 ? (baseSalary / daysInMonth) : 0;
+
+    // Fetch monthly attendance records to calculate actual payable salary based on presents, half-days, and overtime
+    const attRecords = db.prepare(`
+      SELECT status, overtime_hours, overtime_rate, overtime_amount 
+      FROM employee_attendance 
+      WHERE employee_id = ? AND date >= ? AND date <= ?
+    `).all(emp.id, `${m}-01`, `${m}-${String(daysInMonth).padStart(2, '0')}`);
+
+    let pCount = 0;
+    let hdCount = 0;
+    let aCount = 0;
+    let otHours = 0;
+    let otAmount = 0;
+
+    for (const r of attRecords) {
+      const s = String(r.status || '').toUpperCase();
+      if (s === 'P') {
+        pCount++;
+        const h = Number(r.overtime_hours) || 0;
+        const rate = Number(r.overtime_rate) || 0;
+        const amt = Number(r.overtime_amount) || (h * rate);
+        if (h > 0) {
+          otHours += h;
+          otAmount += amt;
+        }
+      } else if (s === 'HD') {
+        hdCount++;
+      } else if (s === 'A') {
+        aCount++;
+      } else if (s === 'OT' || s.startsWith('OT')) {
+        pCount++;
+        let h = Number(r.overtime_hours) || 0;
+        if (!h) {
+          const match = s.match(/OT[-:]?(\d+(?:\.\d+)?)/i);
+          if (match) h = parseFloat(match[1]);
+        }
+        const rate = Number(r.overtime_rate) || Number(emp.overtime_rate) || 0;
+        const amt = Number(r.overtime_amount) || (h * rate);
+        otHours += h;
+        otAmount += amt;
+      }
+    }
+
+    // Actual earned salary based on attendance:
+    // Present = 1 day salary, Half Day = 0.5 day salary, Overtime = overtime hours * hourly rate
+    let earnedAttendanceSalary = 0;
+    if (attRecords.length > 0 || isTarget) {
+      earnedAttendanceSalary = Math.round((pCount * perDaySalary) + (hdCount * perDaySalary * 0.5) + otAmount);
+    } else {
+      // Historical fallback if no attendance records existed in past months
+      earnedAttendanceSalary = mSalary;
+    }
+
     const pInfo = payMap.get(m) || { paid: 0, cnt: 0 };
     const mDirectPaid = pInfo.paid;
     const mCnt = pInfo.cnt;
 
-    const totalAvailable = mDirectPaid + runningAdvance;
+    // Previous unpaid salary from earlier months adds to what is owed!
+    const unpaidBroughtIn = runningUnpaid;
     const advanceBroughtIn = runningAdvance;
-    const effectivePaid = Math.min(mSalary, totalAvailable);
-    const remainingSalary = Math.max(0, mSalary - totalAvailable);
-    const advanceOut = Math.max(0, totalAvailable - mSalary);
+
+    const totalDue = earnedAttendanceSalary + unpaidBroughtIn;
+    const totalAvailable = mDirectPaid + advanceBroughtIn;
+
+    let effectivePaid = 0;
+    let remainingSalary = 0;
+    let advanceOut = 0;
+    let unpaidOut = 0;
+
+    if (totalAvailable >= totalDue) {
+      effectivePaid = totalDue;
+      remainingSalary = 0;
+      advanceOut = totalAvailable - totalDue;
+      unpaidOut = 0;
+    } else {
+      effectivePaid = totalAvailable;
+      remainingSalary = totalDue - totalAvailable;
+      advanceOut = 0;
+      unpaidOut = remainingSalary;
+    }
 
     if (isTarget) {
       const displayPaid = Math.max(mDirectPaid, effectivePaid);
-      const isFullyPaid = mSalary > 0 ? (remainingSalary <= 0) : true;
+      const isFullyPaid = totalDue > 0 ? (remainingSalary <= 0) : (mDirectPaid > 0);
       targetData = {
         salary: mSalary,
         base_salary: baseSalary,
+        payable_salary: totalDue,
+        earned_salary: earnedAttendanceSalary,
+        present_days: pCount,
+        half_days: hdCount,
+        absent_days: aCount,
+        overtime_hours: Math.round(otHours * 100) / 100,
+        overtime_amount: Math.round(otAmount),
+        salary_per_day: Math.round(perDaySalary),
+        active_days: activeDays,
+        days_in_month: daysInMonth,
+        previous_unpaid: unpaidBroughtIn,
+        total_payable: totalDue,
         paid_amount: displayPaid,
         direct_paid: mDirectPaid,
         advance_brought_in: advanceBroughtIn,
-        advance_applied: Math.min(mSalary, advanceBroughtIn),
+        advance_applied: Math.min(totalDue, advanceBroughtIn),
         advance_remaining: advanceOut,
         remaining_salary: remainingSalary,
         payment_count: mCnt,
@@ -1513,6 +1691,7 @@ function computeEmployeeSalaryForMonth(emp, targetMonth) {
       };
       break;
     } else {
+      runningUnpaid = unpaidOut;
       runningAdvance = advanceOut;
     }
   }
@@ -1524,6 +1703,18 @@ function computeEmployeeSalaryForMonth(emp, targetMonth) {
     targetData = {
       salary: baseSalary,
       base_salary: baseSalary,
+      payable_salary: baseSalary,
+      earned_salary: baseSalary,
+      present_days: 0,
+      half_days: 0,
+      absent_days: 0,
+      overtime_hours: 0,
+      overtime_amount: 0,
+      salary_per_day: Math.round(baseSalary / 30),
+      active_days: 30,
+      days_in_month: 30,
+      previous_unpaid: 0,
+      total_payable: baseSalary,
       paid_amount: mDirect,
       direct_paid: mDirect,
       advance_brought_in: 0,
@@ -1600,20 +1791,54 @@ function saveEmployee(data) {
     const status = data.status || 'active';
     const notes = data.notes || '';
     const cnic = (data.cnic || '').trim();
+    const dateInactive = (status === 'inactive') ? (data.date_inactive || getLocalDateString()) : null;
+    const overtimeRate = Math.max(0, parseFloat(data.overtime_rate) || 0);
 
     if (data.id) {
+      const old = db.prepare('SELECT * FROM employees WHERE id = ?').get(data.id);
       db.prepare(`
         UPDATE employees 
-        SET full_name = ?, role = ?, phone = ?, email = ?, date_joined = ?, salary = ?, status = ?, notes = ?, cnic = ?
+        SET full_name = ?, role = ?, phone = ?, email = ?, date_joined = ?, salary = ?, status = ?, notes = ?, cnic = ?, date_inactive = ?, overtime_rate = ?
         WHERE id = ?
-      `).run(name, role, phone, email, dateJoined, salary, status, notes, cnic, data.id);
+      `).run(name, role, phone, email, dateJoined, salary, status, notes, cnic, dateInactive, overtimeRate, data.id);
+
+      // Record in employee_status_history
+      try {
+        const histCount = db.prepare('SELECT COUNT(*) as cnt FROM employee_status_history WHERE employee_id = ?').get(data.id)?.cnt || 0;
+        if (histCount === 0) {
+          db.prepare('INSERT INTO employee_status_history (employee_id, status, effective_date) VALUES (?, ?, ?)').run(data.id, 'active', dateJoined);
+          if (status === 'inactive' && dateInactive) {
+            db.prepare('INSERT INTO employee_status_history (employee_id, status, effective_date) VALUES (?, ?, ?)').run(data.id, 'inactive', dateInactive);
+          }
+        } else if (old && old.status !== status) {
+          const effDate = (status === 'inactive') ? (dateInactive || getLocalDateString()) : (dateJoined || getLocalDateString());
+          db.prepare('INSERT INTO employee_status_history (employee_id, status, effective_date) VALUES (?, ?, ?)').run(data.id, status, effDate);
+        } else if (old && old.status === 'inactive' && dateInactive && dateInactive !== old.date_inactive) {
+          db.prepare('INSERT INTO employee_status_history (employee_id, status, effective_date) VALUES (?, ?, ?)').run(data.id, 'inactive', dateInactive);
+        }
+      } catch (hErr) {
+        console.error('Error updating employee_status_history:', hErr);
+      }
+
       return { success: true, id: data.id };
     } else {
       const res = db.prepare(`
-        INSERT INTO employees (full_name, role, phone, email, date_joined, salary, status, notes, cnic)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(name, role, phone, email, dateJoined, salary, status, notes, cnic);
-      return { success: true, id: res.lastInsertRowid };
+        INSERT INTO employees (full_name, role, phone, email, date_joined, salary, status, notes, cnic, date_inactive, overtime_rate)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(name, role, phone, email, dateJoined, salary, status, notes, cnic, dateInactive, overtimeRate);
+      const newId = res.lastInsertRowid;
+
+      try {
+        db.prepare('INSERT INTO employee_status_history (employee_id, status, effective_date) VALUES (?, ?, ?)').run(
+          newId, 
+          status, 
+          status === 'inactive' ? (dateInactive || getLocalDateString()) : dateJoined
+        );
+      } catch (hErr) {
+        console.error('Error inserting initial employee_status_history:', hErr);
+      }
+
+      return { success: true, id: newId };
     }
   } catch (err) {
     console.error('Error in saveEmployee:', err);
@@ -1632,6 +1857,9 @@ function deleteEmployee(id) {
       }
       db.prepare('DELETE FROM employee_salary_payments WHERE employee_id = ?').run(id);
       db.prepare('DELETE FROM employee_attendance WHERE employee_id = ?').run(id);
+      try {
+        db.prepare('DELETE FROM employee_status_history WHERE employee_id = ?').run(id);
+      } catch (e) {}
       db.prepare('DELETE FROM employees WHERE id = ?').run(id);
     })();
     return { success: true };
@@ -1765,7 +1993,7 @@ function getMonthlyAttendance(month) {
   const daysInMonth = new Date(y, m, 0).getDate();
 
   const employees = db.prepare(`
-    SELECT id, full_name, role, status 
+    SELECT id, full_name, role, status, salary, overtime_rate 
     FROM employees 
     ORDER BY full_name ASC
   `).all();
@@ -1777,9 +2005,18 @@ function getMonthlyAttendance(month) {
   `).all(`${month}-01`, `${month}-${String(daysInMonth).padStart(2, '0')}`);
 
   const attMap = {};
+  const attDetailsMap = {};
   for (const r of records) {
     if (!attMap[r.employee_id]) attMap[r.employee_id] = {};
+    if (!attDetailsMap[r.employee_id]) attDetailsMap[r.employee_id] = {};
     attMap[r.employee_id][r.date] = r.status;
+    attDetailsMap[r.employee_id][r.date] = {
+      status: r.status,
+      overtime_hours: Number(r.overtime_hours) || 0,
+      overtime_rate: Number(r.overtime_rate) || 0,
+      overtime_amount: Number(r.overtime_amount) || 0,
+      notes: r.notes || ''
+    };
   }
 
   return {
@@ -1789,60 +2026,107 @@ function getMonthlyAttendance(month) {
     daysInMonth,
     employees: employees.map(emp => {
       const empAtt = attMap[emp.id] || {};
+      const empDet = attDetailsMap[emp.id] || {};
       let present = 0;
       let absent = 0;
       let halfDay = 0;
       let overtime = 0;
       let overtimeHours = 0;
+      let overtimeAmount = 0;
       for (let d = 1; d <= daysInMonth; d++) {
         const dStr = `${month}-${String(d).padStart(2, '0')}`;
         const st = empAtt[dStr];
-        if (st === 'P') present++;
-        else if (st === 'A') absent++;
-        else if (st === 'HD') halfDay++;
-        else if (st === 'OT' || (typeof st === 'string' && st.startsWith('OT'))) {
+        const det = empDet[dStr];
+        if (st === 'P') {
+          present++;
+          if (det && det.overtime_hours > 0) {
+            overtime++;
+            overtimeHours += det.overtime_hours;
+            overtimeAmount += det.overtime_amount || (det.overtime_hours * det.overtime_rate);
+          }
+        } else if (st === 'A') {
+          absent++;
+        } else if (st === 'HD') {
+          halfDay++;
+        } else if (st === 'OT' || (typeof st === 'string' && st.startsWith('OT'))) {
+          present++; // Overtime counts as present
           overtime++;
-          const m = String(st).match(/OT[-:]?(\d+)/i);
-          if (m) overtimeHours += parseInt(m[1], 10);
+          let h = det?.overtime_hours || 0;
+          if (!h) {
+            const m = String(st).match(/OT[-:]?(\d+(?:\.\d+)?)/i);
+            if (m) h = parseFloat(m[1]);
+          }
+          overtimeHours += h;
+          overtimeAmount += det?.overtime_amount || (h * (det?.overtime_rate || Number(emp.overtime_rate) || 0));
         }
       }
+      overtimeHours = Math.round(overtimeHours * 100) / 100;
+      overtimeAmount = Math.round(overtimeAmount);
       return {
         id: emp.id,
         full_name: emp.full_name,
         role: emp.role,
         status: emp.status || 'active',
+        salary: emp.salary,
+        overtime_rate: emp.overtime_rate || 0,
         attendance: empAtt,
+        attendanceDetails: empDet,
         summary: {
           present,
           absent,
           halfDay,
           overtime,
           overtimeHours,
+          overtimeAmount,
           hd: halfDay,
           ot: overtime,
-          otHours: overtimeHours
+          otHours: overtimeHours,
+          otAmount: overtimeAmount
         }
       };
     })
   };
 }
 
-function setAttendance(employee_id, date, status, notes = '') {
+function setAttendance(employee_id, date, status, notes = '', overtime_hours = 0, overtime_rate = 0, overtime_amount = null) {
   try {
     const cleanStatus = (status || '').trim().toUpperCase();
     if (!cleanStatus || cleanStatus === '-' || cleanStatus === 'NONE' || cleanStatus === 'CLEAR' || cleanStatus === '·') {
       db.prepare('DELETE FROM employee_attendance WHERE employee_id = ? AND date = ?').run(employee_id, date);
       return { success: true, status: '' };
     }
+
+    let otHours = 0;
+    let otRate = 0;
+    let otAmount = 0;
+
+    if (cleanStatus === 'P' || cleanStatus.startsWith('OT')) {
+      otHours = Math.max(0, parseFloat(overtime_hours) || 0);
+      otRate = Math.max(0, parseFloat(overtime_rate) || 0);
+      otAmount = (overtime_amount != null && !isNaN(parseFloat(overtime_amount)))
+        ? Math.max(0, parseFloat(overtime_amount))
+        : Math.round(otHours * otRate * 100) / 100;
+    }
+
     db.prepare(`
-      INSERT INTO employee_attendance (employee_id, date, status, notes)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO employee_attendance (employee_id, date, status, notes, overtime_hours, overtime_rate, overtime_amount)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(employee_id, date) DO UPDATE SET
         status = excluded.status,
         notes = excluded.notes,
+        overtime_hours = excluded.overtime_hours,
+        overtime_rate = excluded.overtime_rate,
+        overtime_amount = excluded.overtime_amount,
         created_at = CURRENT_TIMESTAMP
-    `).run(employee_id, date, cleanStatus, notes);
-    return { success: true, status: cleanStatus };
+    `).run(employee_id, date, cleanStatus, notes, otHours, otRate, otAmount);
+
+    return { 
+      success: true, 
+      status: cleanStatus, 
+      overtime_hours: otHours, 
+      overtime_rate: otRate, 
+      overtime_amount: otAmount 
+    };
   } catch (err) {
     console.error('Error in setAttendance:', err);
     return { success: false, error: err.message };
@@ -1881,6 +2165,7 @@ function getEmployeesPayrollSummary(month) {
   const activeEmps = emps.filter(e => e.status !== 'inactive');
   const totalEmployees = activeEmps.length;
   const totalMonthlyPayroll = activeEmps.reduce((sum, e) => sum + (Number(e.salary) || 0), 0);
+  const totalPayableSalary = emps.reduce((sum, e) => sum + (Number(e.payable_salary) || Number(e.total_payable) || 0), 0);
   const totalPaid = emps.reduce((sum, e) => sum + (Number(e.paid_amount) || 0), 0);
   const totalRemaining = emps.reduce((sum, e) => sum + (Number(e.remaining_salary) || 0), 0);
   const totalAdvance = emps.reduce((sum, e) => sum + (Number(e.advance_remaining) || 0), 0);
@@ -1889,6 +2174,7 @@ function getEmployeesPayrollSummary(month) {
     month,
     totalEmployees,
     totalMonthlyPayroll,
+    totalPayableSalary,
     totalPaidThisMonth: totalPaid,
     totalRemainingThisMonth: totalRemaining,
     totalAdvanceRemaining: totalAdvance
@@ -2205,8 +2491,8 @@ function getItemSales(section, period, targetDate = null) {
   return db.prepare(sql).all(...params);
 }
 
-function getReportSummary(filters) {
-  const { start, end } = filters;
+function getReportSummary(filters = {}) {
+  const { start = '1970-01-01', end = '2099-12-31' } = filters || {};
   
   // Sales Summary
   const sales = db.prepare(`
@@ -2330,11 +2616,41 @@ function getAllProposalItems() {
 }
 
 function getShops() {
-  return db.prepare('SELECT * FROM shops ORDER BY name ASC').all();
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const shops = db.prepare('SELECT * FROM shops ORDER BY name ASC').all();
+  for (const s of shops) {
+    const delivPaid = db.prepare('SELECT COALESCE(SUM(received_amount), 0) as paid FROM shop_deliveries WHERE shop_id = ?').get(s.id)?.paid || 0;
+    const directPaid = db.prepare('SELECT COALESCE(SUM(amount), 0) as paid FROM shop_payments WHERE shop_id = ?').get(s.id)?.paid || 0;
+    s.total_paid = delivPaid + directPaid;
+
+    const delivPaidToday = db.prepare('SELECT COALESCE(SUM(received_amount), 0) as paid FROM shop_deliveries WHERE shop_id = ? AND substr(date, 1, 10) = ?').get(s.id, todayStr)?.paid || 0;
+    const directPaidToday = db.prepare('SELECT COALESCE(SUM(amount), 0) as paid FROM shop_payments WHERE shop_id = ? AND substr(date, 1, 10) = ?').get(s.id, todayStr)?.paid || 0;
+    s.today_paid = delivPaidToday + directPaidToday;
+
+    const delivDueToday = db.prepare('SELECT COALESCE(SUM(remaining_balance), 0) as due FROM shop_deliveries WHERE shop_id = ? AND substr(date, 1, 10) = ?').get(s.id, todayStr)?.due || 0;
+    const returnToday = db.prepare('SELECT COALESCE(SUM(total_refund_amount), 0) as ret FROM shop_returns WHERE shop_id = ? AND substr(date, 1, 10) = ? AND adjustment_type = ?').get(s.id, todayStr, 'khata')?.ret || 0;
+    s.today_balance = Math.max(0, Math.min(Number(s.amount) || 0, delivDueToday - returnToday - directPaidToday));
+  }
+  return shops;
 }
 
 function getShop(id) {
-  return db.prepare('SELECT * FROM shops WHERE id = ?').get(id);
+  const s = db.prepare('SELECT * FROM shops WHERE id = ?').get(id);
+  if (!s) return null;
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const delivPaid = db.prepare('SELECT COALESCE(SUM(received_amount), 0) as paid FROM shop_deliveries WHERE shop_id = ?').get(s.id)?.paid || 0;
+  const directPaid = db.prepare('SELECT COALESCE(SUM(amount), 0) as paid FROM shop_payments WHERE shop_id = ?').get(s.id)?.paid || 0;
+  s.total_paid = delivPaid + directPaid;
+  const delivPaidToday = db.prepare('SELECT COALESCE(SUM(received_amount), 0) as paid FROM shop_deliveries WHERE shop_id = ? AND substr(date, 1, 10) = ?').get(s.id, todayStr)?.paid || 0;
+  const directPaidToday = db.prepare('SELECT COALESCE(SUM(amount), 0) as paid FROM shop_payments WHERE shop_id = ? AND substr(date, 1, 10) = ?').get(s.id, todayStr)?.paid || 0;
+  s.today_paid = delivPaidToday + directPaidToday;
+
+  const delivDueToday = db.prepare('SELECT COALESCE(SUM(remaining_balance), 0) as due FROM shop_deliveries WHERE shop_id = ? AND substr(date, 1, 10) = ?').get(s.id, todayStr)?.due || 0;
+  const returnToday = db.prepare('SELECT COALESCE(SUM(total_refund_amount), 0) as ret FROM shop_returns WHERE shop_id = ? AND substr(date, 1, 10) = ? AND adjustment_type = ?').get(s.id, todayStr, 'khata')?.ret || 0;
+  s.today_balance = Math.max(0, Math.min(Number(s.amount) || 0, delivDueToday - returnToday - directPaidToday));
+  return s;
 }
 
 function saveShop(data) {
@@ -2901,6 +3217,7 @@ function createIcecreamFactoryTables() {
       phone TEXT,
       area TEXT,
       is_active INTEGER DEFAULT 1,
+      default_shop_id INTEGER,
       notes TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
@@ -2933,6 +3250,7 @@ function createIcecreamFactoryTables() {
       date TEXT NOT NULL,
       total_cartons INTEGER DEFAULT 0,
       notes TEXT,
+      edit_changes_json TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -3121,6 +3439,7 @@ function createIcecreamFactoryTables() {
     if (!rmpCols.includes('remaining_balance')) db.exec('ALTER TABLE raw_material_purchases ADD COLUMN remaining_balance REAL DEFAULT 0');
     if (!rmpCols.includes('payment_method')) db.exec("ALTER TABLE raw_material_purchases ADD COLUMN payment_method TEXT DEFAULT 'Cash'");
     if (!rmpCols.includes('items_count')) db.exec('ALTER TABLE raw_material_purchases ADD COLUMN items_count INTEGER DEFAULT 1');
+    if (!rmpCols.includes('previous_balance')) db.exec('ALTER TABLE raw_material_purchases ADD COLUMN previous_balance REAL DEFAULT 0');
 
     const supCols = db.prepare("PRAGMA table_info(suppliers)").all().map(c => c.name);
     if (!supCols.includes('opening_balance')) db.exec('ALTER TABLE suppliers ADD COLUMN opening_balance REAL DEFAULT 0');
@@ -3204,6 +3523,7 @@ function createIcecreamFactoryTables() {
     const carCols = db.prepare("PRAGMA table_info(cars)").all().map(c => c.name);
     if (!carCols.includes('is_active')) db.exec('ALTER TABLE cars ADD COLUMN is_active INTEGER DEFAULT 1');
     if (!carCols.includes('area')) db.exec('ALTER TABLE cars ADD COLUMN area TEXT');
+    if (!carCols.includes('default_shop_id')) db.exec('ALTER TABLE cars ADD COLUMN default_shop_id INTEGER');
     db.exec("UPDATE cars SET area = '' WHERE area IS NOT NULL AND area != ''");
 
     const rmCols = db.prepare("PRAGMA table_info(raw_materials)").all().map(c => c.name);
@@ -3229,18 +3549,56 @@ function createIcecreamFactoryTables() {
     if (!sdCols.includes('deduction_rate_type')) db.exec("ALTER TABLE shop_deliveries ADD COLUMN deduction_rate_type TEXT DEFAULT 'percent'");
     if (!sdCols.includes('deduction_value')) db.exec("ALTER TABLE shop_deliveries ADD COLUMN deduction_value REAL DEFAULT 0");
     if (!sdCols.includes('deduction_amount')) db.exec("ALTER TABLE shop_deliveries ADD COLUMN deduction_amount REAL DEFAULT 0");
+    if (!sdCols.includes('discount_type')) db.exec("ALTER TABLE shop_deliveries ADD COLUMN discount_type TEXT DEFAULT 'amount'");
+    if (!sdCols.includes('discount_value')) db.exec("ALTER TABLE shop_deliveries ADD COLUMN discount_value REAL DEFAULT 0");
 
-    // Simplify legacy INV-2026xxxx-xxx invoice numbers to sequential integers 1, 2, 3
-    const oldInvs = db.prepare("SELECT id, invoice_no FROM shop_deliveries WHERE invoice_no LIKE 'INV-%' ORDER BY id ASC").all();
-    for (const row of oldInvs) {
-      const match = row.invoice_no.match(/INV-\d+-(\d+)/i) || row.invoice_no.match(/INV-(\d+)/i);
-      const newInv = match ? String(parseInt(match[1], 10)) : String(row.id);
-      const exists = db.prepare("SELECT id FROM shop_deliveries WHERE invoice_no = ? AND id != ?").get(newInv, row.id);
-      if (!exists) {
-        db.prepare("UPDATE shop_deliveries SET invoice_no = ? WHERE id = ?").run(newInv, row.id);
-        try {
-          db.prepare("UPDATE shop_returns SET invoice_no = ? WHERE invoice_no = ?").run(newInv, row.invoice_no);
-        } catch (e) {}
+    // Standardize sales delivery invoice numbers to sequential INV-1, INV-2, INV-3...
+    const allDeliveries = db.prepare("SELECT id, invoice_no FROM shop_deliveries ORDER BY id ASC").all();
+    for (const row of allDeliveries) {
+      const trimmed = String(row.invoice_no || '').trim();
+      let targetInv = trimmed;
+      if (/^\d+$/.test(trimmed)) {
+        targetInv = `INV-${trimmed}`;
+      } else if (trimmed.startsWith('INV-20')) {
+        targetInv = `INV-${row.id}`;
+      } else if (!trimmed.toUpperCase().startsWith('INV-')) {
+        const m = trimmed.match(/(\d+)$/);
+        targetInv = m ? `INV-${m[1]}` : `INV-${row.id}`;
+      }
+      if (targetInv && targetInv !== trimmed) {
+        const exists = db.prepare("SELECT id FROM shop_deliveries WHERE invoice_no = ? AND id != ?").get(targetInv, row.id);
+        if (!exists) {
+          db.prepare("UPDATE shop_deliveries SET invoice_no = ? WHERE id = ?").run(targetInv, row.id);
+          try {
+            db.prepare("UPDATE shop_returns SET invoice_no = ? WHERE delivery_id = ? OR invoice_no = ?").run(targetInv, row.id, trimmed);
+          } catch (e) {}
+        }
+      }
+    }
+
+    // Standardize shop debt payments to sequential REC-1, REC-2, REC-3...
+    const allPayments = db.prepare("SELECT id, receipt_no FROM shop_payments ORDER BY id ASC").all();
+    for (const p of allPayments) {
+      const trimmed = String(p.receipt_no || '').trim();
+      if (!trimmed || trimmed.startsWith('REC-20') || /^\d+$/.test(trimmed)) {
+        const targetRec = `REC-${p.id}`;
+        const exists = db.prepare("SELECT id FROM shop_payments WHERE receipt_no = ? AND id != ?").get(targetRec, p.id);
+        if (!exists) {
+          db.prepare("UPDATE shop_payments SET receipt_no = ? WHERE id = ?").run(targetRec, p.id);
+        }
+      }
+    }
+
+    // Standardize shop returns to sequential RET-1, RET-2, RET-3...
+    const allReturns = db.prepare("SELECT id, return_no FROM shop_returns ORDER BY id ASC").all();
+    for (const ret of allReturns) {
+      const trimmed = String(ret.return_no || '').trim();
+      if (!trimmed || trimmed.startsWith('RET-20') || /^\d+$/.test(trimmed)) {
+        const targetRet = `RET-${ret.id}`;
+        const exists = db.prepare("SELECT id FROM shop_returns WHERE return_no = ? AND id != ?").get(targetRet, ret.id);
+        if (!exists) {
+          db.prepare("UPDATE shop_returns SET return_no = ? WHERE id = ?").run(targetRet, ret.id);
+        }
       }
     }
   } catch(e) {}
@@ -3679,12 +4037,19 @@ function addRawMaterialPurchase(data) {
         ? primary.material_name 
         : `${primary.material_name} (+${validatedItems.length - 1} more items)`;
 
+      let prevBal = 0;
+      if (supplierId) {
+        const sRow = db.prepare('SELECT amount FROM suppliers WHERE id = ?').get(supplierId);
+        if (sRow) prevBal = Number(sRow.amount) || 0;
+      }
+
       const res = db.prepare(`
         INSERT INTO raw_material_purchases (
           material_id, material_name, qty, unit, unit_cost, total_cost,
           supplier_id, supplier_name, invoice_no, date, notes,
-          paid_amount, remaining_balance, payment_method, items_count
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          paid_amount, remaining_balance, payment_method, items_count,
+          previous_balance
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         primary.material_id,
         summaryName,
@@ -3700,7 +4065,8 @@ function addRawMaterialPurchase(data) {
         paidAmount,
         remainingBalance,
         paymentMethod,
-        validatedItems.length
+        validatedItems.length,
+        prevBal
       );
       purchaseId = res.lastInsertRowid;
 
@@ -3748,6 +4114,9 @@ function addRawMaterialPurchase(data) {
       if (supplierId && remainingBalance > 0) {
         db.prepare('UPDATE suppliers SET amount = amount + ? WHERE id = ?')
           .run(remainingBalance, supplierId);
+      }
+      if (supplierId) {
+        syncSupplierBalance(supplierId);
       }
     });
 
@@ -4081,19 +4450,20 @@ function deleteRawMaterialPurchase(id) {
         }
       }
 
-      // 2. Revert supplier balance
-      if (p.supplier_id && p.remaining_balance > 0) {
-        db.prepare('UPDATE suppliers SET amount = MAX(0, amount - ?) WHERE id = ?')
-          .run(p.remaining_balance, p.supplier_id);
-      }
-      if (p.supplier_id) {
-        syncSupplierBalance(p.supplier_id);
-      }
-
-      // 3. Delete records
+      // 2. Delete records first so they are completely removed from purchases
       db.prepare("DELETE FROM raw_material_logs WHERE reference_id = ? AND action = 'PURCHASE'").run(p.id);
       db.prepare('DELETE FROM raw_material_purchase_items WHERE purchase_id = ?').run(p.id);
       db.prepare('DELETE FROM raw_material_purchases WHERE id = ?').run(p.id);
+
+      // 3. Revert and synchronize supplier balance
+      let targetSupplierId = p.supplier_id;
+      if (!targetSupplierId && p.supplier_name) {
+        const match = db.prepare('SELECT id FROM suppliers WHERE LOWER(TRIM(name)) = LOWER(TRIM(?))').get(p.supplier_name);
+        if (match) targetSupplierId = match.id;
+      }
+      if (targetSupplierId) {
+        syncSupplierBalance(targetSupplierId);
+      }
     });
 
     tx();
@@ -4107,12 +4477,12 @@ function deleteRawMaterialPurchase(id) {
 function syncSupplierBalance(supplierId) {
   if (!supplierId) return;
   try {
-    const s = db.prepare('SELECT id, opening_balance FROM suppliers WHERE id = ?').get(supplierId);
+    const s = db.prepare('SELECT id, name, opening_balance FROM suppliers WHERE id = ?').get(supplierId);
     if (!s) return;
     const opening = Number(s.opening_balance) || 0;
-    const purRow = db.prepare('SELECT COALESCE(SUM(remaining_balance), 0) as net_unpaid FROM raw_material_purchases WHERE supplier_id = ?').get(supplierId);
+    const purRow = db.prepare('SELECT COALESCE(SUM(remaining_balance), 0) as net_unpaid FROM raw_material_purchases WHERE supplier_id = ? OR (supplier_name = ? AND supplier_id IS NULL)').get(supplierId, s.name);
     const payRow = db.prepare('SELECT COALESCE(SUM(amount), 0) as total_paid FROM supplier_payments WHERE supplier_id = ?').get(supplierId);
-    const newBalance = Math.max(0, Math.round((opening + (purRow?.net_unpaid || 0) - (payRow?.total_paid || 0)) * 100) / 100);
+    const newBalance = Math.round((opening + (purRow?.net_unpaid || 0) - (payRow?.total_paid || 0)) * 100) / 100;
     db.prepare('UPDATE suppliers SET amount = ? WHERE id = ?').run(newBalance, supplierId);
   } catch (e) {
     console.warn('syncSupplierBalance error:', e.message);
@@ -4121,16 +4491,43 @@ function syncSupplierBalance(supplierId) {
 
 // --- SUPPLIERS & VENDOR KHATA MANAGEMENT ---
 function getSuppliers() {
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const sups = db.prepare('SELECT * FROM suppliers ORDER BY name ASC').all();
-  // Attach total orders & total spend for each supplier
+  // Attach total orders, total spend & total paid for each supplier
   for (const s of sups) {
     const stats = db.prepare(`
-      SELECT COUNT(*) as orders_count, COALESCE(SUM(total_cost), 0) as total_spend
+      SELECT COUNT(*) as orders_count, COALESCE(SUM(total_cost), 0) as total_spend, COALESCE(SUM(paid_amount), 0) as purchase_paid
       FROM raw_material_purchases
       WHERE supplier_id = ? OR (supplier_name = ? AND supplier_id IS NULL)
     `).get(s.id, s.name);
+    const payStats = db.prepare(`
+      SELECT COALESCE(SUM(amount), 0) as direct_paid
+      FROM supplier_payments
+      WHERE supplier_id = ?
+    `).get(s.id);
+    const purchaseToday = db.prepare(`
+      SELECT COALESCE(SUM(paid_amount), 0) as purchase_paid_today
+      FROM raw_material_purchases
+      WHERE (supplier_id = ? OR (supplier_name = ? AND supplier_id IS NULL)) AND substr(date, 1, 10) = ?
+    `).get(s.id, s.name, todayStr);
+    const payToday = db.prepare(`
+      SELECT COALESCE(SUM(amount), 0) as direct_paid_today
+      FROM supplier_payments
+      WHERE supplier_id = ? AND substr(date, 1, 10) = ?
+    `).get(s.id, todayStr);
+
     s.orders_count = stats?.orders_count || 0;
     s.total_spend = stats?.total_spend || 0;
+    s.total_paid = (stats?.purchase_paid || 0) + (payStats?.direct_paid || 0);
+    s.today_paid = (purchaseToday?.purchase_paid_today || 0) + (payToday?.direct_paid_today || 0);
+
+    const purDueToday = db.prepare(`
+      SELECT COALESCE(SUM(remaining_balance), 0) as due
+      FROM raw_material_purchases
+      WHERE (supplier_id = ? OR (supplier_name = ? AND supplier_id IS NULL)) AND substr(date, 1, 10) = ?
+    `).get(s.id, s.name, todayStr)?.due || 0;
+    s.today_balance = Math.max(0, Math.min(Number(s.amount) || 0, purDueToday - (payToday?.direct_paid_today || 0)));
   }
   return sups;
 }
@@ -4138,13 +4535,40 @@ function getSuppliers() {
 function getSupplier(id) {
   const s = db.prepare('SELECT * FROM suppliers WHERE id = ?').get(id);
   if (!s) return null;
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const stats = db.prepare(`
-    SELECT COUNT(*) as orders_count, COALESCE(SUM(total_cost), 0) as total_spend
+    SELECT COUNT(*) as orders_count, COALESCE(SUM(total_cost), 0) as total_spend, COALESCE(SUM(paid_amount), 0) as purchase_paid
     FROM raw_material_purchases
     WHERE supplier_id = ? OR (supplier_name = ? AND supplier_id IS NULL)
   `).get(s.id, s.name);
+  const payStats = db.prepare(`
+    SELECT COALESCE(SUM(amount), 0) as direct_paid
+    FROM supplier_payments
+    WHERE supplier_id = ?
+  `).get(s.id);
+  const purchaseToday = db.prepare(`
+    SELECT COALESCE(SUM(paid_amount), 0) as purchase_paid_today
+    FROM raw_material_purchases
+    WHERE (supplier_id = ? OR (supplier_name = ? AND supplier_id IS NULL)) AND substr(date, 1, 10) = ?
+  `).get(s.id, s.name, todayStr);
+  const payToday = db.prepare(`
+    SELECT COALESCE(SUM(amount), 0) as direct_paid_today
+    FROM supplier_payments
+    WHERE supplier_id = ? AND substr(date, 1, 10) = ?
+  `).get(s.id, todayStr);
+
   s.orders_count = stats?.orders_count || 0;
   s.total_spend = stats?.total_spend || 0;
+  s.total_paid = (stats?.purchase_paid || 0) + (payStats?.direct_paid || 0);
+  s.today_paid = (purchaseToday?.purchase_paid_today || 0) + (payToday?.direct_paid_today || 0);
+
+  const purDueToday = db.prepare(`
+    SELECT COALESCE(SUM(remaining_balance), 0) as due
+    FROM raw_material_purchases
+    WHERE (supplier_id = ? OR (supplier_name = ? AND supplier_id IS NULL)) AND substr(date, 1, 10) = ?
+  `).get(s.id, s.name, todayStr)?.due || 0;
+  s.today_balance = Math.max(0, Math.min(Number(s.amount) || 0, purDueToday - (payToday?.direct_paid_today || 0)));
   return s;
 }
 
@@ -4332,6 +4756,25 @@ function updateSupplierPayment(id, data = {}) {
   }
 }
 
+function getSupplierPayment(id) {
+  try {
+    const payment = db.prepare(`
+      SELECT sp.*, 
+             s.name as supplier_name, 
+             s.contact_person, 
+             s.phone as supplier_phone, 
+             s.amount as supplier_balance
+      FROM supplier_payments sp
+      LEFT JOIN suppliers s ON s.id = sp.supplier_id
+      WHERE sp.id = ?
+    `).get(id);
+    return payment || null;
+  } catch (err) {
+    console.error('Error in getSupplierPayment:', err);
+    return null;
+  }
+}
+
 function getRecordTimestamp(e) {
   if (e.created_at) {
     let clean = String(e.created_at).trim();
@@ -4375,20 +4818,7 @@ function getSupplierLedger(supplierId) {
   const supplier = db.prepare('SELECT * FROM suppliers WHERE id = ?').get(supplierId);
   if (!supplier) return null;
 
-  let openingBalance = Number(supplier.opening_balance) || 0;
-  if (!openingBalance) {
-    const purSum = db.prepare('SELECT COALESCE(SUM(remaining_balance), 0) as net_unpaid FROM raw_material_purchases WHERE supplier_id = ? OR (supplier_name = ? AND supplier_id IS NULL)').get(supplierId, supplier.name);
-    const paysSum = db.prepare('SELECT COALESCE(SUM(amount), 0) as total_paid FROM supplier_payments WHERE supplier_id = ?').get(supplierId);
-    const netTx = (purSum?.net_unpaid || 0) - (paysSum?.total_paid || 0);
-    const calculated = Math.round(((supplier.amount || 0) - netTx) * 100) / 100;
-    if (calculated > 0) {
-      openingBalance = calculated;
-      try {
-        db.prepare('UPDATE suppliers SET opening_balance = ? WHERE id = ?').run(calculated, supplierId);
-        supplier.opening_balance = calculated;
-      } catch(e) {}
-    }
-  }
+  const openingBalance = Number(supplier.opening_balance) || 0;
 
   // Purchases (Debit to factory / Credit to supplier payable account)
   const purchases = db.prepare(`
@@ -4446,6 +4876,84 @@ function getSupplierLedger(supplierId) {
     opening_balance: openingBalance,
     entries
   };
+}
+
+function getAllSupplierTransactions(filters = {}) {
+  const { supplierId, fromDate, toDate, type } = filters || {};
+  let purchasesQuery = `
+    SELECT p.id, p.invoice_no, p.date, p.created_at, p.total_cost, p.paid_amount, p.remaining_balance,
+           p.payment_method, p.notes,
+           'purchase' as record_type,
+           COALESCE(p.items_count, 1) as items_count,
+           COALESCE(p.material_name, 'Raw Material Purchase') as summary_name,
+           COALESCE(s.name, p.supplier_name, 'Unknown Supplier') as supplier_name,
+           s.phone as supplier_phone,
+           p.supplier_id
+    FROM raw_material_purchases p
+    LEFT JOIN suppliers s ON s.id = p.supplier_id
+    WHERE 1=1
+  `;
+  const purParams = [];
+  if (supplierId) {
+    purchasesQuery += ` AND (p.supplier_id = ? OR (p.supplier_name = (SELECT name FROM suppliers WHERE id = ?) AND p.supplier_id IS NULL))`;
+    purParams.push(supplierId, supplierId);
+  }
+  if (fromDate) {
+    purchasesQuery += ` AND substr(p.date, 1, 10) >= ?`;
+    purParams.push(fromDate);
+  }
+  if (toDate) {
+    purchasesQuery += ` AND substr(p.date, 1, 10) <= ?`;
+    purParams.push(toDate);
+  }
+
+  let paymentsQuery = `
+    SELECT sp.id, COALESCE(NULLIF(sp.receipt_no, ''), 'PAY-' || sp.id) as invoice_no, sp.date, sp.created_at,
+           0 as total_cost, sp.amount as paid_amount, 0 as remaining_balance,
+           sp.payment_method, sp.notes,
+           'payment' as record_type,
+           0 as items_count,
+           'Payment to Supplier' as summary_name,
+           COALESCE(s.name, 'Unknown Supplier') as supplier_name,
+           s.phone as supplier_phone,
+           sp.supplier_id
+    FROM supplier_payments sp
+    LEFT JOIN suppliers s ON s.id = sp.supplier_id
+    WHERE 1=1
+  `;
+  const payParams = [];
+  if (supplierId) {
+    paymentsQuery += ` AND sp.supplier_id = ?`;
+    payParams.push(supplierId);
+  }
+  if (fromDate) {
+    paymentsQuery += ` AND substr(sp.date, 1, 10) >= ?`;
+    payParams.push(fromDate);
+  }
+  if (toDate) {
+    paymentsQuery += ` AND substr(sp.date, 1, 10) <= ?`;
+    payParams.push(toDate);
+  }
+
+  let list = [];
+  if (type !== 'payment') {
+    const purs = db.prepare(purchasesQuery).all(...purParams);
+    for (const p of purs) {
+      try {
+        p.items = db.prepare('SELECT * FROM raw_material_purchase_items WHERE purchase_id = ?').all(p.id);
+      } catch (e) {
+        p.items = [];
+      }
+    }
+    list.push(...purs);
+  }
+  if (type !== 'purchase') {
+    const pays = db.prepare(paymentsQuery).all(...payParams);
+    list.push(...pays);
+  }
+
+  list.sort(sortLedgerEntriesLatestFirst);
+  return list;
 }
 
 function getRawMaterialSuppliers() {
@@ -5531,6 +6039,186 @@ function runCartonPacking(data) {
   }
 }
 
+function runBatchCartonPacking(data) {
+  try {
+    const rawItems = Array.isArray(data?.items) ? data.items : [];
+    const validInputs = rawItems.filter(it => Number(it?.carton_id) > 0 && (Number(it?.cartons_packed) || 0) > 0);
+    if (validInputs.length === 0) {
+      return { success: false, error: 'Please select at least one carton/shoper with quantity greater than 0.' };
+    }
+
+    const rawDate = data.date || getLocalDateString();
+    const date = String(rawDate).includes('T') ? String(rawDate).replace('T', ' ') : String(rawDate);
+    const todayStr = date.replace(/-/g, '').slice(0, 8);
+
+    const resolvedItems = [];
+    for (const inp of validInputs) {
+      const carton = db.prepare('SELECT * FROM packed_cartons WHERE id = ?').get(Number(inp.carton_id));
+      if (!carton) return { success: false, error: `Packed carton configuration #${inp.carton_id} not found` };
+      const item = db.prepare('SELECT * FROM icecream_items WHERE id = ?').get(carton.item_id);
+      const cartonsPacked = Number(inp.cartons_packed) || 0;
+      const piecesPerCarton = Number(inp.pieces_per_carton) || Number(carton.pieces_per_carton) || 20;
+      resolvedItems.push({
+        carton,
+        itemId: item ? item.id : (carton.item_id || 0),
+        itemName: item ? item.name : (carton.item_name || carton.carton_name),
+        cartonsPacked,
+        piecesPerCarton,
+        totalPiecesNeeded: cartonsPacked * piecesPerCarton,
+        cartonCost: Number(carton.carton_cost_price) || 0,
+        totalCost: cartonsPacked * (Number(carton.carton_cost_price) || 0),
+        cartonSalePrice: Number(carton.carton_sale_price) || 0
+      });
+    }
+
+    let countToday = db.prepare('SELECT COUNT(*) as c FROM packing_batches WHERE date = ?').get(date).c + 1;
+    for (const ri of resolvedItems) {
+      let pNum = `PCK-${todayStr}-${String(countToday).padStart(3, '0')}`;
+      while (db.prepare('SELECT id FROM packing_batches WHERE packing_number = ?').get(pNum) || resolvedItems.some(x => x.packingNumber === pNum)) {
+        countToday++;
+        pNum = `PCK-${todayStr}-${String(countToday).padStart(3, '0')}`;
+      }
+      ri.packingNumber = pNum;
+      countToday++;
+    }
+
+    const itemsSummaryLabel = resolvedItems
+      .map(ri => `${ri.cartonsPacked} ${ri.carton.carton_name}`)
+      .join(', ');
+    const leadPackingNumber = resolvedItems[0].packingNumber;
+    const materialsSummaryList = [];
+    const results = [];
+
+    const tx = db.transaction(() => {
+      // 1. Deduct shared raw materials & processed chocolate ONCE for all selected items
+      if (Array.isArray(data.materials) && data.materials.length > 0) {
+        for (const matUsage of data.materials) {
+          const matId = matUsage.material_id;
+          const qtyUsed = Number(matUsage.qty_used) || 0;
+          if (!qtyUsed || qtyUsed <= 0) continue;
+
+          if (matId === 'chocolate' || matUsage.is_chocolate) {
+            const stockRow = db.prepare("SELECT value FROM app_kv_store WHERE key = 'chocolate_stock_liters'").get();
+            const curStock = stockRow ? Number(stockRow.value) || 0 : 0;
+            const newStock = Math.max(0, Math.round((curStock - qtyUsed) * 100) / 100);
+            db.prepare("INSERT OR REPLACE INTO app_kv_store (key, value) VALUES ('chocolate_stock_liters', ?)").run(String(newStock));
+
+            db.prepare(`
+              INSERT INTO chocolate_logs (date, action, liters_change, stock_before, stock_after, reference_id, reference_no, notes)
+              VALUES (?, 'CARTON_PACKED', ?, ?, ?, ?, ?, ?)
+            `).run(
+              date,
+              -qtyUsed,
+              curStock,
+              newStock,
+              resolvedItems[0].carton.id,
+              leadPackingNumber,
+              `Used in Batch Packing ${leadPackingNumber} (${itemsSummaryLabel})`
+            );
+
+            materialsSummaryList.push(`Prepared Chocolate: ${qtyUsed} Liters`);
+            continue;
+          }
+
+          if (matId) {
+            const mat = db.prepare('SELECT * FROM raw_materials WHERE id = ?').get(matId);
+            if (mat) {
+              const stockBefore = mat.current_stock;
+              const stockAfter = Math.max(0, stockBefore - qtyUsed);
+              db.prepare('UPDATE raw_materials SET current_stock = ? WHERE id = ?').run(stockAfter, mat.id);
+
+              db.prepare(`
+                INSERT INTO raw_material_logs (material_id, material_name, action, qty_change, stock_before, stock_after, reference_id, date, notes)
+                VALUES (?, ?, 'PRODUCTION_USED', ?, ?, ?, ?, ?, ?)
+              `).run(
+                mat.id,
+                mat.name,
+                -qtyUsed,
+                stockBefore,
+                stockAfter,
+                resolvedItems[0].carton.id,
+                date,
+                `Used in Batch Packing ${leadPackingNumber} (${itemsSummaryLabel})`
+              );
+
+              let usageLabel = `${qtyUsed} ${mat.unit}`;
+              if (mat.has_bulk && mat.pack_size > 1) {
+                const p = Math.floor(qtyUsed / mat.pack_size);
+                const l = Math.round((qtyUsed % mat.pack_size) * 10) / 10;
+                const pUnit = mat.unit || 'Pack';
+                const subUnit = mat.pack_unit || 'Unit';
+                if (p > 0 && l > 0) usageLabel = `${p} ${p === 1 ? pUnit : pUnit + 's'} + ${l} ${subUnit} (${qtyUsed} ${subUnit})`;
+                else if (p > 0) usageLabel = `${p} ${p === 1 ? pUnit : pUnit + 's'} (${qtyUsed} ${subUnit})`;
+                else usageLabel = `${l} ${subUnit}`;
+              }
+              materialsSummaryList.push(`${mat.name}: ${usageLabel}`);
+            }
+          }
+        }
+      }
+
+      const summaryText = materialsSummaryList.join(', ') || (data.raw_materials_summary || '');
+
+      // 2. Update warehouse stock and record packing batch for each selected product
+      resolvedItems.forEach((ri, index) => {
+        db.prepare(`
+          UPDATE packed_cartons
+          SET factory_carton_stock = factory_carton_stock + ?
+          WHERE id = ?
+        `).run(ri.cartonsPacked, ri.carton.id);
+
+        const pkgType = ri.carton.package_type || 'carton';
+        const batchSummary = summaryText
+          ? (resolvedItems.length > 1
+              ? (index === 0
+                  ? `[Batch of ${resolvedItems.length} items] ${summaryText}`
+                  : `[Shared Batch ${leadPackingNumber}] ${summaryText}`)
+              : summaryText)
+          : '';
+
+        const res = db.prepare(`
+          INSERT INTO packing_batches (packing_number, date, carton_id, item_id, item_name, package_type, cartons_packed, pieces_per_carton, total_pieces_consumed, carton_cost, total_cost, carton_sale_price, notes, raw_materials_summary)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          ri.packingNumber,
+          date,
+          ri.carton.id,
+          ri.itemId,
+          ri.itemName,
+          pkgType,
+          ri.cartonsPacked,
+          ri.piecesPerCarton,
+          ri.totalPiecesNeeded,
+          ri.cartonCost,
+          ri.totalCost,
+          ri.cartonSalePrice,
+          data.notes || '',
+          batchSummary
+        );
+
+        results.push({
+          batchId: res.lastInsertRowid,
+          packingNumber: ri.packingNumber,
+          cartonId: ri.carton.id,
+          cartonsPacked: ri.cartonsPacked
+        });
+      });
+    });
+
+    tx();
+    return {
+      success: true,
+      batches: results,
+      materialsDeducted: materialsSummaryList,
+      totalItemsPacked: resolvedItems.length,
+      totalUnitsPacked: resolvedItems.reduce((s, x) => s + x.cartonsPacked, 0)
+    };
+  } catch (err) {
+    console.error('Error in runBatchCartonPacking:', err);
+    return { success: false, error: err.message || 'Failed to complete batch packing.' };
+  }
+}
+
 function getPackingBatches(filters = {}) {
   if (!filters) filters = {};
   let query = 'SELECT pb.* FROM packing_batches pb WHERE 1=1';
@@ -5698,11 +6386,13 @@ function deletePackingBatch(id) {
 function getCars() {
   return db.prepare(`
     SELECT c.*,
+           ds.name as default_shop_name,
            COALESCE((SELECT SUM(ci.cartons_loaded) FROM car_inventory ci WHERE ci.car_id = c.id), 0) as total_loaded_cartons,
            COALESCE((SELECT SUM(ci.cartons_loaded) FROM car_inventory ci JOIN packed_cartons pc ON pc.id = ci.carton_id WHERE ci.car_id = c.id AND LOWER(COALESCE(pc.package_type, 'carton')) != 'shoper'), 0) as total_loaded_ctns,
            COALESCE((SELECT SUM(ci.cartons_loaded) FROM car_inventory ci JOIN packed_cartons pc ON pc.id = ci.carton_id WHERE ci.car_id = c.id AND LOWER(COALESCE(pc.package_type, 'carton')) = 'shoper'), 0) as total_loaded_shopers,
            (SELECT COUNT(*) FROM shop_deliveries sd WHERE sd.car_id = c.id) as total_deliveries_count
     FROM cars c
+    LEFT JOIN shops ds ON ds.id = c.default_shop_id
     ORDER BY c.id ASC
   `).all();
 }
@@ -5710,11 +6400,13 @@ function getCars() {
 function getCar(id) {
   return db.prepare(`
     SELECT c.*,
+           ds.name as default_shop_name,
            COALESCE((SELECT SUM(ci.cartons_loaded) FROM car_inventory ci WHERE ci.car_id = c.id), 0) as total_loaded_cartons,
            COALESCE((SELECT SUM(ci.cartons_loaded) FROM car_inventory ci JOIN packed_cartons pc ON pc.id = ci.carton_id WHERE ci.car_id = c.id AND LOWER(COALESCE(pc.package_type, 'carton')) != 'shoper'), 0) as total_loaded_ctns,
            COALESCE((SELECT SUM(ci.cartons_loaded) FROM car_inventory ci JOIN packed_cartons pc ON pc.id = ci.carton_id WHERE ci.car_id = c.id AND LOWER(COALESCE(pc.package_type, 'carton')) = 'shoper'), 0) as total_loaded_shopers,
            (SELECT COUNT(*) FROM shop_deliveries sd WHERE sd.car_id = c.id) as total_deliveries_count
     FROM cars c
+    LEFT JOIN shops ds ON ds.id = c.default_shop_id
     WHERE c.id = ?
   `).get(id);
 }
@@ -5733,10 +6425,12 @@ function saveCar(data) {
       return { success: false, error: `A vehicle with the number "${carNum}" already exists. Duplicate vehicle numbers are not allowed.` };
     }
 
+    const defaultShopId = data.default_shop_id ? Number(data.default_shop_id) : null;
+
     if (data.id) {
       db.prepare(`
         UPDATE cars 
-        SET car_number = ?, driver_name = ?, phone = ?, area = ?, is_active = ?, notes = ?
+        SET car_number = ?, driver_name = ?, phone = ?, area = ?, is_active = ?, default_shop_id = ?, notes = ?
         WHERE id = ?
       `).run(
         data.car_number.trim(),
@@ -5744,20 +6438,22 @@ function saveCar(data) {
         data.phone || '',
         data.area || '',
         data.is_active !== undefined ? Number(data.is_active) : 1,
+        defaultShopId,
         data.notes || '',
         data.id
       );
       return { success: true, id: data.id };
     } else {
       const res = db.prepare(`
-        INSERT INTO cars (car_number, driver_name, phone, area, is_active, notes)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO cars (car_number, driver_name, phone, area, is_active, default_shop_id, notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
       `).run(
         data.car_number.trim(),
         data.driver_name.trim(),
         data.phone || '',
         data.area || '',
         data.is_active !== undefined ? Number(data.is_active) : 1,
+        defaultShopId,
         data.notes || ''
       );
       return { success: true, id: res.lastInsertRowid };
@@ -6078,9 +6774,168 @@ function updateCarLoadingBatch(id, data = {}) {
     if (!batch) return { success: false, error: 'Loading record not found' };
 
     const notes = data.notes !== undefined ? data.notes : batch.notes;
-    const date = data.date || batch.date;
-    db.prepare('UPDATE car_loading_batches SET notes = ?, date = ? WHERE id = ?').run(notes, date, id);
-    return { success: true };
+    const rawDate = data.date || batch.date;
+    const date = String(rawDate).includes('T') ? String(rawDate).replace('T', ' ') : String(rawDate);
+
+    // Metadata-only update fallback
+    if (!Array.isArray(data.items)) {
+      db.prepare('UPDATE car_loading_batches SET notes = ?, date = ? WHERE id = ?').run(notes, date, id);
+      return { success: true };
+    }
+
+    const newItemsInput = data.items.filter(it => Number(it?.carton_id) > 0 && (Number(it?.cartons_to_load) || 0) > 0);
+    if (newItemsInput.length === 0) {
+      return { success: false, error: 'Loading slip must contain at least one item with quantity greater than 0.' };
+    }
+
+    const targetCarId = Number(data.car_id) || batch.car_id;
+    const car = db.prepare('SELECT * FROM cars WHERE id = ?').get(targetCarId);
+    if (!car) return { success: false, error: 'Target car / vehicle not found.' };
+
+    const oldItems = db.prepare('SELECT * FROM car_loading_items WHERE dispatch_id = ?').all(id);
+    const oldMap = {};
+    for (const old of oldItems) {
+      oldMap[old.carton_id] = (oldMap[old.carton_id] || 0) + (Number(old.cartons_loaded) || 0);
+    }
+
+    const newMap = {};
+    for (const ni of newItemsInput) {
+      const cId = Number(ni.carton_id);
+      newMap[cId] = (newMap[cId] || 0) + (Number(ni.cartons_to_load) || 0);
+    }
+
+    const allChangeCartonIds = new Set([...Object.keys(oldMap).map(Number), ...Object.keys(newMap).map(Number)]);
+    const editChanges = [];
+    for (const cartonId of allChangeCartonIds) {
+      const prevQty = oldMap[cartonId] || 0;
+      const newQty = newMap[cartonId] || 0;
+      const oldRow = oldItems.find(o => o.carton_id === cartonId);
+      const pc = db.prepare('SELECT * FROM packed_cartons WHERE id = ?').get(cartonId);
+      editChanges.push({
+        carton_id: cartonId,
+        carton_name: pc ? pc.carton_name : (oldRow ? oldRow.carton_name : `Item #${cartonId}`),
+        package_type: pc ? (pc.package_type || 'carton') : 'carton',
+        pieces_per_carton: pc ? pc.pieces_per_carton : (oldRow ? oldRow.pieces_per_carton : 20),
+        sale_price: pc ? pc.carton_sale_price : (oldRow ? oldRow.sale_price : 0),
+        prev_qty: prevQty,
+        new_qty: newQty,
+        delta: newQty - prevQty
+      });
+    }
+
+    try {
+      db.exec('ALTER TABLE car_loading_batches ADD COLUMN edit_changes_json TEXT');
+    } catch (e) {}
+
+    let totalCartonsLoaded = 0;
+
+    const tx = db.transaction(() => {
+      if (targetCarId === batch.car_id) {
+        // Same vehicle: apply net delta per carton_id
+        const allCartonIds = new Set([...Object.keys(oldMap).map(Number), ...Object.keys(newMap).map(Number)]);
+        for (const cartonId of allCartonIds) {
+          const oldQty = oldMap[cartonId] || 0;
+          const newQty = newMap[cartonId] || 0;
+          const delta = newQty - oldQty;
+          if (delta === 0) continue;
+
+          const pc = db.prepare('SELECT * FROM packed_cartons WHERE id = ?').get(cartonId);
+          if (!pc) throw new Error(`Carton product #${cartonId} not found.`);
+
+          if (delta > 0) {
+            if ((pc.factory_carton_stock || 0) < delta) {
+              throw new Error(`Insufficient warehouse stock for ${pc.carton_name}. Available: ${pc.factory_carton_stock || 0}, additional needed: ${delta}`);
+            }
+            db.prepare('UPDATE packed_cartons SET factory_carton_stock = factory_carton_stock - ? WHERE id = ?')
+              .run(delta, cartonId);
+            db.prepare(`
+              INSERT INTO car_inventory (car_id, carton_id, cartons_loaded, updated_at)
+              VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+              ON CONFLICT(car_id, carton_id) DO UPDATE SET
+                cartons_loaded = car_inventory.cartons_loaded + ?,
+                updated_at = CURRENT_TIMESTAMP
+            `).run(targetCarId, cartonId, delta, delta);
+          } else {
+            const removeQty = Math.abs(delta);
+            const inv = db.prepare('SELECT * FROM car_inventory WHERE car_id = ? AND carton_id = ?').get(targetCarId, cartonId);
+            const curCarQty = inv ? (inv.cartons_loaded || 0) : 0;
+            if (curCarQty < removeQty) {
+              throw new Error(`Cannot reduce ${pc.carton_name} by ${removeQty}: only ${curCarQty} remain in vehicle ${car.car_number} (rest may already be sold).`);
+            }
+            db.prepare(`
+              UPDATE car_inventory
+              SET cartons_loaded = MAX(0, cartons_loaded - ?), updated_at = CURRENT_TIMESTAMP
+              WHERE car_id = ? AND carton_id = ?
+            `).run(removeQty, targetCarId, cartonId);
+            db.prepare('UPDATE packed_cartons SET factory_carton_stock = factory_carton_stock + ? WHERE id = ?')
+              .run(removeQty, cartonId);
+          }
+        }
+      } else {
+        // Vehicle changed: reverse old items from old car, apply new items to new car
+        for (const old of oldItems) {
+          const oldQty = Number(old.cartons_loaded) || 0;
+          if (oldQty <= 0) continue;
+          const inv = db.prepare('SELECT * FROM car_inventory WHERE car_id = ? AND carton_id = ?').get(batch.car_id, old.carton_id);
+          const curCarQty = inv ? (inv.cartons_loaded || 0) : 0;
+          if (curCarQty < oldQty) {
+            throw new Error(`Cannot move "${old.carton_name}" to another vehicle: only ${curCarQty} of ${oldQty} remain in original vehicle.`);
+          }
+          db.prepare(`
+            UPDATE car_inventory
+            SET cartons_loaded = MAX(0, cartons_loaded - ?), updated_at = CURRENT_TIMESTAMP
+            WHERE car_id = ? AND carton_id = ?
+          `).run(oldQty, batch.car_id, old.carton_id);
+          db.prepare('UPDATE packed_cartons SET factory_carton_stock = factory_carton_stock + ? WHERE id = ?')
+            .run(oldQty, old.carton_id);
+        }
+
+        for (const [cIdStr, newQty] of Object.entries(newMap)) {
+          const cartonId = Number(cIdStr);
+          const pc = db.prepare('SELECT * FROM packed_cartons WHERE id = ?').get(cartonId);
+          if (!pc || (pc.factory_carton_stock || 0) < newQty) {
+            throw new Error(`Insufficient warehouse stock for ${pc ? pc.carton_name : 'item'}. Available: ${pc ? pc.factory_carton_stock : 0}, requested: ${newQty}`);
+          }
+          db.prepare('UPDATE packed_cartons SET factory_carton_stock = factory_carton_stock - ? WHERE id = ?')
+            .run(newQty, cartonId);
+          db.prepare(`
+            INSERT INTO car_inventory (car_id, carton_id, cartons_loaded, updated_at)
+            VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(car_id, carton_id) DO UPDATE SET
+              cartons_loaded = car_inventory.cartons_loaded + ?,
+              updated_at = CURRENT_TIMESTAMP
+          `).run(targetCarId, cartonId, newQty, newQty);
+        }
+      }
+
+      // Replace loading items
+      db.prepare('DELETE FROM car_loading_items WHERE dispatch_id = ?').run(id);
+      for (const [cIdStr, newQty] of Object.entries(newMap)) {
+        const cartonId = Number(cIdStr);
+        const pc = db.prepare('SELECT * FROM packed_cartons WHERE id = ?').get(cartonId);
+        db.prepare(`
+          INSERT INTO car_loading_items (dispatch_id, carton_id, carton_name, pieces_per_carton, cartons_loaded, sale_price)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).run(id, pc.id, pc.carton_name, pc.pieces_per_carton, newQty, pc.carton_sale_price);
+        totalCartonsLoaded += newQty;
+      }
+
+      db.prepare(`
+        UPDATE car_loading_batches
+        SET car_id = ?, date = ?, notes = ?, total_cartons = ?, edit_changes_json = ?
+        WHERE id = ?
+      `).run(targetCarId, date, notes, totalCartonsLoaded, JSON.stringify(editChanges), id);
+    });
+
+    tx();
+    return {
+      success: true,
+      batchId: id,
+      dispatchNo: batch.dispatch_no,
+      totalCartonsLoaded,
+      car_number: car.car_number,
+      editChanges
+    };
   } catch (err) {
     console.error('Error in updateCarLoadingBatch:', err);
     return { success: false, error: err.message || 'Failed to update loading batch.' };
@@ -6090,30 +6945,31 @@ function updateCarLoadingBatch(id, data = {}) {
 function getNextDeliveryInvoiceNo() {
   const rows = db.prepare('SELECT id, invoice_no FROM shop_deliveries').all();
   if (!rows || rows.length === 0) {
-    return '1';
+    return 'INV-1';
   }
 
   let maxNum = 0;
   for (const r of rows) {
     if (r.invoice_no) {
       const trimmed = String(r.invoice_no).trim();
-      if (/^\d+$/.test(trimmed)) {
-        const n = parseInt(trimmed, 10);
-        if (n > maxNum) maxNum = n;
-      } else {
-        const m = trimmed.match(/(\d+)$/);
-        if (m) {
-          const n = parseInt(m[1], 10);
-          if (n > 0 && n < 100000 && n > maxNum) maxNum = n;
-        }
+      const m = trimmed.match(/^INV-(\d+)$/i) || trimmed.match(/(\d+)$/);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n > 0 && n < 1000000 && n > maxNum) maxNum = n;
       }
     }
-    if (r.id && r.id > maxNum) {
+    if (r.id && r.id > maxNum && r.id < 1000000) {
       maxNum = Math.max(maxNum, r.id);
     }
   }
 
-  return String(maxNum + 1);
+  let nextNum = maxNum + 1;
+  let invNo = `INV-${nextNum}`;
+  while (db.prepare('SELECT id FROM shop_deliveries WHERE invoice_no = ?').get(invNo)) {
+    nextNum++;
+    invNo = `INV-${nextNum}`;
+  }
+  return invNo;
 }
 
 // --- STAGE 5: SHOP DELIVERIES, SALES & RETURNS ---
@@ -6138,11 +6994,15 @@ function saveShopDelivery(data) {
 
     const rawDate = data.date || getLocalDateString();
     const date = String(rawDate).includes('T') ? String(rawDate).replace('T', ' ') : String(rawDate);
-    const invoiceNo = (data.invoice_no && String(data.invoice_no).trim() && !String(data.invoice_no).startsWith('INV-20'))
-      ? String(data.invoice_no).trim()
-      : getNextDeliveryInvoiceNo();
+    let invoiceNo = data.invoice_no ? String(data.invoice_no).trim() : '';
+    if (invoiceNo && !invoiceNo.startsWith('INV-20')) {
+      if (!invoiceNo.toUpperCase().startsWith('INV-')) {
+        invoiceNo = `INV-${invoiceNo}`;
+      }
+    } else {
+      invoiceNo = getNextDeliveryInvoiceNo();
+    }
 
-    const discount = Number(data.discount) || 0;
     const receivedAmount = Number(data.received_amount) || 0;
     const paymentMethod = data.payment_method || 'Cash';
 
@@ -6185,19 +7045,34 @@ function saveShopDelivery(data) {
     const deductionType = data.deduction_type === 'expense' ? 'expense' : 'commission';
     const deductionRateType = data.deduction_rate_type === 'amount' ? 'amount' : 'percent';
     const deductionValue = Math.max(0, Number(data.deduction_value) || 0);
-    const baseForDeduction = Math.max(0, subtotal - discount);
+
+    // 1. Commission / Expense is calculated on subtotal
     let deductionAmount = 0;
     if (deductionValue > 0) {
       if (deductionRateType === 'percent') {
-        deductionAmount = Math.round(baseForDeduction * (deductionValue / 100));
+        deductionAmount = Math.round(subtotal * (deductionValue / 100));
       } else {
-        deductionAmount = Math.min(baseForDeduction, deductionValue);
+        deductionAmount = Math.min(subtotal, deductionValue);
       }
     } else if (data.deduction_amount) {
-      deductionAmount = Math.min(baseForDeduction, Math.max(0, Number(data.deduction_amount) || 0));
+      deductionAmount = Math.min(subtotal, Math.max(0, Number(data.deduction_amount) || 0));
     }
 
-    const totalAmount = Math.max(0, baseForDeduction - deductionAmount);
+    // 2. Net Total = Subtotal - Deduction
+    const netTotal = Math.max(0, subtotal - deductionAmount);
+
+    // 3. Discount is applied on Net Total
+    const discountType = data.discount_type || 'amount';
+    const discountValue = Number(data.discount_value) || 0;
+    let discount = 0;
+    if (discountType === 'percent' && discountValue > 0) {
+      discount = Math.round(netTotal * (discountValue / 100));
+    } else {
+      discount = Math.min(netTotal, Number(data.discount) || discountValue || 0);
+    }
+
+    // 4. Total Amount (final bill payable) = Net Total - Discount
+    const totalAmount = Math.max(0, netTotal - discount);
     if (receivedAmount > totalAmount) {
       return { success: false, error: `Received amount (Rs. ${receivedAmount.toLocaleString()}) cannot be more than the net bill total (Rs. ${totalAmount.toLocaleString()})` };
     }
@@ -6213,9 +7088,10 @@ function saveShopDelivery(data) {
         INSERT INTO shop_deliveries (
           invoice_no, date, shop_id, shop_name, shop_phone, shop_address,
           car_id, car_number, driver_name, subtotal, discount,
+          discount_type, discount_value,
           deduction_type, deduction_rate_type, deduction_value, deduction_amount,
           total_amount, received_amount, previous_balance, remaining_balance, payment_method, notes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         invoiceNo,
         date,
@@ -6228,6 +7104,8 @@ function saveShopDelivery(data) {
         car ? car.driver_name : 'Direct Dispatch',
         subtotal,
         discount,
+        discountType,
+        discountValue,
         deductionType,
         deductionRateType,
         deductionValue,
@@ -6351,33 +7229,34 @@ function recalculateDeliveryTotals(deliveryId, adjType = 'khata') {
 
   const newSubtotal = Math.max(0, Number(itemRow?.items_subtotal) || 0);
 
-  // 2. Recalculate discount
-  let newDiscount = 0;
-  if (delivery.discount_type === 'percent') {
-    const discVal = Number(delivery.discount_value) || 0;
-    newDiscount = Math.round(newSubtotal * (discVal / 100));
-  } else if (Number(delivery.discount) > 0) {
-    newDiscount = Math.min(newSubtotal, Number(delivery.discount));
-  }
-
-  const baseForDeduction = Math.max(0, newSubtotal - newDiscount);
-
-  // 3. Recalculate deduction (commission or expense) according to the new total
+  // 2. Recalculate deduction (commission or expense) on new subtotal
   let newDeductionAmount = 0;
   const dedVal = Number(delivery.deduction_value) || 0;
   if (dedVal > 0) {
     if (delivery.deduction_rate_type === 'percent') {
-      newDeductionAmount = Math.round(baseForDeduction * (dedVal / 100));
+      newDeductionAmount = Math.round(newSubtotal * (dedVal / 100));
     } else {
-      newDeductionAmount = Math.min(baseForDeduction, dedVal);
+      newDeductionAmount = Math.min(newSubtotal, dedVal);
     }
   } else if (Number(delivery.deduction_amount) > 0) {
-    const oldBase = Math.max(1, (Number(delivery.subtotal) || 0) - (Number(delivery.discount) || 0));
-    newDeductionAmount = Math.min(baseForDeduction, Math.round((Number(delivery.deduction_amount) || 0) * (baseForDeduction / oldBase)));
+    const oldBase = Math.max(1, Number(delivery.subtotal) || 0);
+    newDeductionAmount = Math.min(newSubtotal, Math.round((Number(delivery.deduction_amount) || 0) * (newSubtotal / oldBase)));
   }
 
-  // 4. Calculate new Net Bill Total
-  const newTotalAmount = Math.max(0, baseForDeduction - newDeductionAmount);
+  // 3. New Net Total = Subtotal - Deduction
+  const newNetTotal = Math.max(0, newSubtotal - newDeductionAmount);
+
+  // 4. Recalculate discount applied on Net Total
+  let newDiscount = 0;
+  if (delivery.discount_type === 'percent') {
+    const discVal = Number(delivery.discount_value) || 0;
+    newDiscount = Math.round(newNetTotal * (discVal / 100));
+  } else if (Number(delivery.discount) > 0) {
+    newDiscount = Math.min(newNetTotal, Number(delivery.discount));
+  }
+
+  // 5. Calculate new Net Bill Total
+  const newTotalAmount = Math.max(0, newNetTotal - newDiscount);
 
   // 5. Calculate new received & remaining balance
   // Cash received on the invoice is preserved; capped only if the new total bill dropped below what was received.
@@ -6488,6 +7367,30 @@ function reconcileReturnsAndBalances() {
   }
 }
 
+function getNextReturnNo() {
+  const rows = db.prepare('SELECT id, return_no FROM shop_returns').all();
+  if (!rows || rows.length === 0) return 'RET-1';
+
+  let maxNum = 0;
+  for (const r of rows) {
+    if (r.return_no) {
+      const match = String(r.return_no).match(/^RET-(\d+)$/i) || String(r.return_no).match(/(\d+)$/);
+      if (match) {
+        const n = parseInt(match[1], 10);
+        if (n > 0 && n < 1000000 && n > maxNum) maxNum = n;
+      }
+    }
+    if (r.id && r.id > maxNum && r.id < 1000000) maxNum = Math.max(maxNum, r.id);
+  }
+  let nextNum = maxNum + 1;
+  let retNo = `RET-${nextNum}`;
+  while (db.prepare('SELECT id FROM shop_returns WHERE return_no = ?').get(retNo)) {
+    nextNum++;
+    retNo = `RET-${nextNum}`;
+  }
+  return retNo;
+}
+
 function processShopReturn(data) {
   try {
     if (!data.delivery_id) return { success: false, error: 'Delivery ID is required' };
@@ -6505,13 +7408,9 @@ function processShopReturn(data) {
 
     const rawDate = data.date || getLocalDateString();
     const date = String(rawDate).includes('T') ? String(rawDate).replace('T', ' ') : String(rawDate);
-    const todayStr = date.replace(/-/g, '');
-    let returnSeq = db.prepare('SELECT COUNT(*) as c FROM shop_returns WHERE date = ?').get(date).c + 1;
-    let returnNo = `RET-${todayStr}-${String(returnSeq).padStart(3, '0')}`;
-    while (db.prepare('SELECT id FROM shop_returns WHERE return_no = ?').get(returnNo)) {
-      returnSeq++;
-      returnNo = `RET-${todayStr}-${String(returnSeq).padStart(3, '0')}`;
-    }
+    const returnNo = (data.return_no && String(data.return_no).trim() && !String(data.return_no).startsWith('RET-20'))
+      ? (String(data.return_no).trim().toUpperCase().startsWith('RET-') ? String(data.return_no).trim() : `RET-${String(data.return_no).trim()}`)
+      : getNextReturnNo();
     const returnDest = (data.return_destination || 'car').toLowerCase(); // 'car' or 'stock'
     const adjType = data.adjustment_type || 'khata'; // 'khata' or 'cash'
 
@@ -6763,7 +7662,8 @@ function getShopDelivery(id) {
   const delivery = db.prepare('SELECT * FROM shop_deliveries WHERE id = ?').get(id);
   if (!delivery) return null;
   delivery.items = db.prepare(`
-    SELECT sdi.*, COALESCE(sdi.package_type, pc.package_type, 'carton') as package_type
+    SELECT sdi.*, COALESCE(sdi.package_type, pc.package_type, 'carton') as package_type,
+           pc.barcode, pc.carton_sale_price, pc.factory_carton_stock
     FROM shop_delivery_items sdi
     LEFT JOIN packed_cartons pc ON pc.id = sdi.carton_id
     WHERE sdi.delivery_id = ?
@@ -6905,6 +7805,30 @@ function deleteShopReturn(id) {
   }
 }
 
+function getNextShopPaymentReceiptNo() {
+  const rows = db.prepare('SELECT id, receipt_no FROM shop_payments').all();
+  if (!rows || rows.length === 0) return 'REC-1';
+
+  let maxNum = 0;
+  for (const r of rows) {
+    if (r.receipt_no) {
+      const match = String(r.receipt_no).match(/^REC-(\d+)$/i) || String(r.receipt_no).match(/(\d+)$/);
+      if (match) {
+        const n = parseInt(match[1], 10);
+        if (n > 0 && n < 1000000 && n > maxNum) maxNum = n;
+      }
+    }
+    if (r.id && r.id > maxNum && r.id < 1000000) maxNum = Math.max(maxNum, r.id);
+  }
+  let nextNum = maxNum + 1;
+  let receiptNo = `REC-${nextNum}`;
+  while (db.prepare('SELECT id FROM shop_payments WHERE receipt_no = ?').get(receiptNo)) {
+    nextNum++;
+    receiptNo = `REC-${nextNum}`;
+  }
+  return receiptNo;
+}
+
 function receiveShopPayment(data) {
   try {
     if (!data.shop_id) return { success: false, error: 'Salesman ID is required' };
@@ -6924,9 +7848,9 @@ function receiveShopPayment(data) {
 
     const rawDate = data.date || getLocalDateString();
     const date = String(rawDate).includes('T') ? String(rawDate).replace('T', ' ') : String(rawDate);
-    const todayStr = date.replace(/-/g, '');
-    const countToday = db.prepare('SELECT COUNT(*) as c FROM shop_payments WHERE date = ?').get(date)?.c || 0;
-    const receiptNo = `REC-${todayStr}-${String(countToday + 1).padStart(3, '0')}`;
+    const receiptNo = (data.receipt_no && String(data.receipt_no).trim() && !String(data.receipt_no).startsWith('REC-20'))
+      ? (String(data.receipt_no).trim().toUpperCase().startsWith('REC-') ? String(data.receipt_no).trim() : `REC-${String(data.receipt_no).trim()}`)
+      : getNextShopPaymentReceiptNo();
 
     let paymentId;
     let newBalance = 0;
@@ -7039,6 +7963,111 @@ function getShopLedger(shopId) {
   };
 }
 
+function getAllSalesmanTransactions(filters = {}) {
+  const { shopId, fromDate, toDate, type } = filters || {};
+
+  let deliveriesQuery = `
+    SELECT sd.id, sd.invoice_no, sd.date, sd.created_at, sd.total_amount, sd.received_amount, sd.remaining_balance,
+           sd.car_number, sd.driver_name, sd.payment_method, sd.notes,
+           'delivery' as record_type,
+           COALESCE((SELECT SUM(delivered_cartons) FROM shop_delivery_items WHERE delivery_id = sd.id), 0) as cartons_count,
+           COALESCE((SELECT SUM(CASE WHEN package_type = 'shoper' THEN delivered_cartons ELSE 0 END) FROM shop_delivery_items WHERE delivery_id = sd.id), 0) as shopers_count,
+           COALESCE(s.name, sd.shop_name, 'Unknown Salesman') as shop_name,
+           s.phone as shop_phone,
+           sd.shop_id
+    FROM shop_deliveries sd
+    LEFT JOIN shops s ON s.id = sd.shop_id
+    WHERE 1=1
+  `;
+  const delivParams = [];
+  if (shopId) {
+    deliveriesQuery += ` AND sd.shop_id = ?`;
+    delivParams.push(shopId);
+  }
+  if (fromDate) {
+    deliveriesQuery += ` AND substr(sd.date, 1, 10) >= ?`;
+    delivParams.push(fromDate);
+  }
+  if (toDate) {
+    deliveriesQuery += ` AND substr(sd.date, 1, 10) <= ?`;
+    delivParams.push(toDate);
+  }
+
+  let paymentsQuery = `
+    SELECT sp.id, COALESCE(NULLIF(sp.receipt_no, ''), 'REC-' || sp.id) as invoice_no, sp.date, sp.created_at,
+           0 as total_amount, sp.amount as received_amount, 0 as remaining_balance,
+           '' as car_number, '' as driver_name, sp.payment_method, sp.notes,
+           'payment' as record_type,
+           0 as cartons_count,
+           0 as shopers_count,
+           COALESCE(s.name, 'Unknown Salesman') as shop_name,
+           s.phone as shop_phone,
+           sp.shop_id
+    FROM shop_payments sp
+    LEFT JOIN shops s ON s.id = sp.shop_id
+    WHERE 1=1
+  `;
+  const payParams = [];
+  if (shopId) {
+    paymentsQuery += ` AND sp.shop_id = ?`;
+    payParams.push(shopId);
+  }
+  if (fromDate) {
+    paymentsQuery += ` AND substr(sp.date, 1, 10) >= ?`;
+    payParams.push(fromDate);
+  }
+  if (toDate) {
+    paymentsQuery += ` AND substr(sp.date, 1, 10) <= ?`;
+    payParams.push(toDate);
+  }
+
+  let returnsQuery = `
+    SELECT sr.id, sr.return_no as invoice_no, sr.date, sr.created_at,
+           0 as total_amount, 0 as received_amount, 0 as remaining_balance,
+           sr.total_refund_amount as refund_amount,
+           COALESCE(sr.car_number, '') as car_number, '' as driver_name, 'Return' as payment_method, sr.reason as notes,
+           'return' as record_type,
+           COALESCE((SELECT SUM(returned_cartons) FROM shop_return_items WHERE return_id = sr.id), 0) as cartons_count,
+           0 as shopers_count,
+           COALESCE(s.name, sr.shop_name, 'Unknown Salesman') as shop_name,
+           s.phone as shop_phone,
+           sr.shop_id
+    FROM shop_returns sr
+    LEFT JOIN shops s ON s.id = sr.shop_id
+    WHERE 1=1
+  `;
+  const retParams = [];
+  if (shopId) {
+    returnsQuery += ` AND sr.shop_id = ?`;
+    retParams.push(shopId);
+  }
+  if (fromDate) {
+    returnsQuery += ` AND substr(sr.date, 1, 10) >= ?`;
+    retParams.push(fromDate);
+  }
+  if (toDate) {
+    returnsQuery += ` AND substr(sr.date, 1, 10) <= ?`;
+    retParams.push(toDate);
+  }
+
+  let list = [];
+  if (type !== 'payment' && type !== 'return') {
+    const dels = db.prepare(deliveriesQuery).all(...delivParams);
+    list.push(...dels);
+  }
+  if (type !== 'delivery' && type !== 'return') {
+    const pays = db.prepare(paymentsQuery).all(...payParams);
+    list.push(...pays);
+  }
+  if (type !== 'delivery' && type !== 'payment') {
+    const rets = db.prepare(returnsQuery).all(...retParams);
+    list.push(...rets);
+  }
+
+  list.sort(sortLedgerEntriesLatestFirst);
+  return list;
+}
+
 function deleteShopPayment(id) {
   try {
     const payment = db.prepare('SELECT * FROM shop_payments WHERE id = ?').get(id);
@@ -7058,16 +8087,254 @@ function deleteShopPayment(id) {
 
 function updateShopDelivery(id, data = {}) {
   try {
-    const delivery = db.prepare('SELECT * FROM shop_deliveries WHERE id = ?').get(id);
-    if (!delivery) return { success: false, error: 'Delivery invoice not found' };
+    const oldDelivery = db.prepare('SELECT * FROM shop_deliveries WHERE id = ?').get(id);
+    if (!oldDelivery) return { success: false, error: 'Delivery invoice not found' };
 
-    const notes = data.notes !== undefined ? data.notes : delivery.notes;
-    const paymentMethod = data.payment_method || delivery.payment_method;
-    const date = data.date || delivery.date;
+    // If items are not passed, perform simple metadata update (backward compatibility)
+    if (!data.items || !Array.isArray(data.items) || data.items.length === 0) {
+      const notes = data.notes !== undefined ? data.notes : oldDelivery.notes;
+      const paymentMethod = data.payment_method || oldDelivery.payment_method;
+      const date = data.date || oldDelivery.date;
+      db.prepare('UPDATE shop_deliveries SET notes = ?, payment_method = ?, date = ? WHERE id = ?')
+        .run(notes, paymentMethod, date, id);
+      return { success: true };
+    }
 
-    db.prepare('UPDATE shop_deliveries SET notes = ?, payment_method = ?, date = ? WHERE id = ?')
-      .run(notes, paymentMethod, date, id);
-    return { success: true };
+    // Check if any returns exist on this delivery
+    const existingReturns = db.prepare('SELECT COUNT(*) as count FROM shop_returns WHERE delivery_id = ?').get(id);
+    if (existingReturns && existingReturns.count > 0) {
+      return {
+        success: false,
+        error: 'This sale order has returned items recorded against it. Please delete the return record before modifying items of this delivery.'
+      };
+    }
+
+    const shopId = data.shop_id || oldDelivery.shop_id;
+    const shop = db.prepare('SELECT * FROM shops WHERE id = ?').get(shopId);
+    if (!shop) {
+      return { success: false, error: 'Selected salesman not found in database.' };
+    }
+    const shopName = shop.name;
+    const shopPhone = data.shop_phone || shop.phone || '';
+    const shopAddress = data.shop_address || shop.address || '';
+
+    const newCarId = data.car_id !== undefined ? (data.car_id ? Number(data.car_id) : null) : oldDelivery.car_id;
+    const car = newCarId ? db.prepare('SELECT * FROM cars WHERE id = ?').get(newCarId) : null;
+
+    const rawDate = data.date || oldDelivery.date || getLocalDateString();
+    const date = String(rawDate).includes('T') ? String(rawDate).replace('T', ' ') : String(rawDate);
+    const invoiceNo = oldDelivery.invoice_no;
+    const receivedAmount = Number(data.received_amount) || 0;
+    const paymentMethod = data.payment_method || oldDelivery.payment_method || 'Cash';
+
+    let subtotal = 0;
+    data.items.forEach(it => {
+      const qty = Number(it.delivered_cartons) || Number(it.ordered_cartons) || Number(it.quantity) || 1;
+      const price = Number(it.carton_price) || 0;
+      const discNum = parseFloat(it.discount) || 0;
+      let itemDiscAmt = 0;
+      if (it.discountType === 'percent') {
+        itemDiscAmt = (qty * price * discNum) / 100;
+      } else {
+        itemDiscAmt = discNum * qty;
+      }
+      const lineTotal = it.line_total !== undefined ? Number(it.line_total) : Math.max(0, (qty * price) - itemDiscAmt);
+      it.line_total = lineTotal;
+      subtotal += lineTotal;
+    });
+
+    const deductionType = data.deduction_type === 'expense' ? 'expense' : 'commission';
+    const deductionRateType = data.deduction_rate_type === 'amount' ? 'amount' : 'percent';
+    const deductionValue = Math.max(0, Number(data.deduction_value) || 0);
+
+    let deductionAmount = 0;
+    if (deductionValue > 0) {
+      if (deductionRateType === 'percent') {
+        deductionAmount = Math.round(subtotal * (deductionValue / 100));
+      } else {
+        deductionAmount = Math.min(subtotal, deductionValue);
+      }
+    } else if (data.deduction_amount) {
+      deductionAmount = Math.min(subtotal, Math.max(0, Number(data.deduction_amount) || 0));
+    }
+
+    const netTotal = Math.max(0, subtotal - deductionAmount);
+
+    const discountType = data.discount_type || 'amount';
+    const discountValue = Number(data.discount_value) || 0;
+    let discount = 0;
+    if (discountType === 'percent' && discountValue > 0) {
+      discount = Math.round(netTotal * (discountValue / 100));
+    } else {
+      discount = Math.min(netTotal, Number(data.discount) || discountValue || 0);
+    }
+
+    const totalAmount = Math.max(0, netTotal - discount);
+    if (receivedAmount > totalAmount) {
+      return {
+        success: false,
+        error: `Received amount (Rs. ${receivedAmount.toLocaleString()}) cannot be more than the net bill total (Rs. ${totalAmount.toLocaleString()})`
+      };
+    }
+    const remainingBillBalance = Math.max(0, totalAmount - receivedAmount);
+
+    const tx = db.transaction(() => {
+      // 1. Revert previous stock deductions of the old delivery
+      const oldItems = db.prepare('SELECT * FROM shop_delivery_items WHERE delivery_id = ?').all(id);
+      for (const it of oldItems) {
+        const qtyToReturn = Number(it.delivered_cartons) || Number(it.ordered_cartons) || 0;
+        if (qtyToReturn > 0 && it.carton_id) {
+          if (oldDelivery.car_id) {
+            const existing = db.prepare('SELECT id FROM car_inventory WHERE car_id = ? AND carton_id = ?').get(oldDelivery.car_id, it.carton_id);
+            if (existing) {
+              db.prepare('UPDATE car_inventory SET cartons_loaded = cartons_loaded + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+                .run(qtyToReturn, existing.id);
+            } else {
+              db.prepare('INSERT INTO car_inventory (car_id, carton_id, cartons_loaded) VALUES (?, ?, ?)')
+                .run(oldDelivery.car_id, it.carton_id, qtyToReturn);
+            }
+          } else {
+            db.prepare('UPDATE packed_cartons SET factory_carton_stock = factory_carton_stock + ? WHERE id = ?')
+              .run(qtyToReturn, it.carton_id);
+          }
+        }
+      }
+
+      // 2. Validate new quantities against now-reverted available stock
+      for (const it of data.items) {
+        const qty = Number(it.delivered_cartons) || Number(it.ordered_cartons) || Number(it.quantity) || 1;
+        const pc = db.prepare('SELECT carton_name, factory_carton_stock FROM packed_cartons WHERE id = ?').get(it.carton_id);
+        const name = pc ? pc.carton_name : 'Carton';
+        const whStock = pc ? Number(pc.factory_carton_stock) || 0 : 0;
+        let carStock = 0;
+        if (car) {
+          const ci = db.prepare('SELECT cartons_loaded FROM car_inventory WHERE car_id = ? AND carton_id = ?').get(car.id, it.carton_id);
+          carStock = ci ? Number(ci.cartons_loaded) || 0 : 0;
+        }
+        const totalAvail = carStock + whStock;
+        if (qty > totalAvail) {
+          throw new Error(`Quantity (${qty} ctns) for "${name}" exceeds total available stock (${totalAvail} ctns: ${carStock} in ${car ? car.car_number : 'car'} + ${whStock} in factory warehouse freezer).`);
+        }
+      }
+
+      // 3. Delete old items
+      db.prepare('DELETE FROM shop_delivery_items WHERE delivery_id = ?').run(id);
+
+      // 4. Insert new items and deduct stock
+      for (const it of data.items) {
+        const pc = db.prepare('SELECT * FROM packed_cartons WHERE id = ?').get(it.carton_id);
+        const cartonName = pc ? pc.carton_name : (it.carton_name || 'Ice Cream Carton');
+        const pkgType = pc ? (pc.package_type || 'carton') : (it.package_type || 'carton');
+        const pcsPerCarton = pc ? pc.pieces_per_carton : (Number(it.pieces_per_carton) || 20);
+        const qty = Number(it.delivered_cartons) || Number(it.ordered_cartons) || Number(it.quantity) || 1;
+        const price = Number(it.carton_price) || 0;
+        const lineTotal = it.line_total !== undefined ? Number(it.line_total) : (qty * price);
+
+        db.prepare(`
+          INSERT INTO shop_delivery_items (
+            delivery_id, carton_id, carton_name, package_type, pieces_per_carton,
+            ordered_cartons, delivered_cartons, returned_cartons, return_destination,
+            carton_price, line_total
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'car', ?, ?)
+        `).run(
+          id,
+          it.carton_id,
+          cartonName,
+          pkgType,
+          pcsPerCarton,
+          qty,
+          qty,
+          price,
+          lineTotal
+        );
+
+        if (car) {
+          const ci = db.prepare('SELECT cartons_loaded FROM car_inventory WHERE car_id = ? AND carton_id = ?').get(car.id, it.carton_id);
+          const loadedInCar = ci ? Number(ci.cartons_loaded) || 0 : 0;
+          if (loadedInCar >= qty) {
+            db.prepare('UPDATE car_inventory SET cartons_loaded = MAX(0, cartons_loaded - ?), updated_at = CURRENT_TIMESTAMP WHERE car_id = ? AND carton_id = ?')
+              .run(qty, car.id, it.carton_id);
+          } else if (loadedInCar > 0) {
+            db.prepare('UPDATE car_inventory SET cartons_loaded = 0, updated_at = CURRENT_TIMESTAMP WHERE car_id = ? AND carton_id = ?')
+              .run(car.id, it.carton_id);
+            const remainder = qty - loadedInCar;
+            db.prepare('UPDATE packed_cartons SET factory_carton_stock = MAX(0, factory_carton_stock - ?) WHERE id = ?')
+              .run(remainder, it.carton_id);
+          } else {
+            db.prepare('UPDATE packed_cartons SET factory_carton_stock = MAX(0, factory_carton_stock - ?) WHERE id = ?')
+              .run(qty, it.carton_id);
+          }
+        } else {
+          db.prepare('UPDATE packed_cartons SET factory_carton_stock = MAX(0, factory_carton_stock - ?) WHERE id = ?')
+            .run(qty, it.carton_id);
+        }
+      }
+
+      // 5. Update delivery record
+      db.prepare(`
+        UPDATE shop_deliveries SET
+          date = ?,
+          shop_id = ?,
+          shop_name = ?,
+          shop_phone = ?,
+          shop_address = ?,
+          car_id = ?,
+          car_number = ?,
+          driver_name = ?,
+          subtotal = ?,
+          discount = ?,
+          discount_type = ?,
+          discount_value = ?,
+          deduction_type = ?,
+          deduction_rate_type = ?,
+          deduction_value = ?,
+          deduction_amount = ?,
+          total_amount = ?,
+          received_amount = ?,
+          remaining_balance = ?,
+          payment_method = ?,
+          notes = ?
+        WHERE id = ?
+      `).run(
+        date,
+        shop.id,
+        shopName,
+        shopPhone,
+        shopAddress,
+        car ? car.id : null,
+        car ? car.car_number : 'Direct Warehouse',
+        car ? car.driver_name : 'Direct Dispatch',
+        subtotal,
+        discount,
+        discountType,
+        discountValue,
+        deductionType,
+        deductionRateType,
+        deductionValue,
+        deductionAmount,
+        totalAmount,
+        receivedAmount,
+        remainingBillBalance,
+        paymentMethod,
+        data.notes || '',
+        id
+      );
+
+      // 6. Recalculate salesman khata balance
+      syncShopKhataBalance(oldDelivery.shop_id);
+      if (shop.id !== oldDelivery.shop_id) {
+        syncShopKhataBalance(shop.id);
+      }
+    });
+
+    tx();
+    return {
+      success: true,
+      id,
+      invoice_no: invoiceNo,
+      subtotal,
+      total_amount: totalAmount
+    };
   } catch (err) {
     console.error('Error in updateShopDelivery:', err);
     return { success: false, error: err.message || 'Failed to update delivery.' };
@@ -7089,6 +8356,26 @@ function updateShopPayment(id, data = {}) {
   } catch (err) {
     console.error('Error in updateShopPayment:', err);
     return { success: false, error: err.message || 'Failed to update payment.' };
+  }
+}
+
+function getShopPayment(id) {
+  try {
+    const payment = db.prepare(`
+      SELECT sp.*, 
+             s.name as shop_name, 
+             s.phone as shop_phone, 
+             s.city as shop_city, 
+             s.address as shop_address, 
+             s.amount as shop_balance
+      FROM shop_payments sp
+      LEFT JOIN shops s ON s.id = sp.shop_id
+      WHERE sp.id = ?
+    `).get(id);
+    return payment || null;
+  } catch (err) {
+    console.error('Error in getShopPayment:', err);
+    return null;
   }
 }
 
@@ -7152,7 +8439,11 @@ function getIcecreamFactorySummary(targetDate) {
   const rawStats = db.prepare(`
     SELECT COUNT(*) as total_materials,
            COALESCE(SUM(CASE WHEN has_bulk = 1 AND pack_size > 1 THEN (current_stock / pack_size) * cost_price ELSE current_stock * cost_price END), 0) as total_raw_value,
-           COALESCE(SUM(CASE WHEN current_stock <= min_stock_alert THEN 1 ELSE 0 END), 0) as low_stock_count
+           COALESCE(SUM(CASE 
+             WHEN current_stock <= 0 THEN 1
+             WHEN min_stock_alert > 0 AND (CASE WHEN has_bulk = 1 AND pack_size > 1 THEN (CAST(current_stock AS REAL) / CAST(pack_size AS REAL)) ELSE current_stock END) <= min_stock_alert THEN 1 
+             ELSE 0 
+           END), 0) as low_stock_count
     FROM raw_materials
   `).get();
 
@@ -7205,6 +8496,42 @@ function getIcecreamFactorySummary(targetDate) {
     WHERE sd.date = ?
   `).get(today) || { ctns_sold_today: 0, shopers_sold_today: 0, total_sold_today: 0 };
 
+  // 6. Salesmen & Khata Accounts Performance
+  const salesmenStats = db.prepare(`
+    SELECT COUNT(*) as total_salesmen,
+           COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0) as total_receivable,
+           COALESCE(SUM(CASE WHEN amount < 0 THEN ABS(amount) ELSE 0 END), 0) as total_advance,
+           COALESCE(SUM(CASE WHEN amount > 0 THEN 1 ELSE 0 END), 0) as salesmen_with_balance,
+           COALESCE(SUM(CASE WHEN amount = 0 THEN 1 ELSE 0 END), 0) as salesmen_zero_balance,
+           COALESCE((SELECT SUM(amount) FROM shop_payments WHERE substr(date, 1, 10) = ?), 0) as payments_collected_today,
+           COALESCE((SELECT SUM(received_amount) FROM shop_deliveries WHERE substr(date, 1, 10) = ?), 0) as delivery_cash_today,
+           COALESCE((SELECT SUM(amount) FROM shop_payments), 0) + COALESCE((SELECT SUM(received_amount) FROM shop_deliveries), 0) as total_collected_all_time
+    FROM shops
+  `).get(today, today) || {
+    total_salesmen: 0, total_receivable: 0, total_advance: 0,
+    salesmen_with_balance: 0, salesmen_zero_balance: 0,
+    payments_collected_today: 0, delivery_cash_today: 0, total_collected_all_time: 0
+  };
+  salesmenStats.total_collected_today = (salesmenStats.payments_collected_today || 0) + (salesmenStats.delivery_cash_today || 0);
+
+  // 7. Suppliers & Sellers Khata Accounts Performance
+  const supplierStats = db.prepare(`
+    SELECT COUNT(*) as total_suppliers,
+           COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0) as total_payable,
+           COALESCE(SUM(CASE WHEN amount < 0 THEN ABS(amount) ELSE 0 END), 0) as total_advance,
+           COALESCE(SUM(CASE WHEN amount > 0 THEN 1 ELSE 0 END), 0) as suppliers_with_balance,
+           COALESCE(SUM(CASE WHEN amount = 0 THEN 1 ELSE 0 END), 0) as suppliers_zero_balance,
+           COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE substr(date, 1, 10) = ?), 0) as payments_made_today,
+           COALESCE((SELECT SUM(paid_amount) FROM raw_material_purchases WHERE substr(date, 1, 10) = ?), 0) as purchases_cash_today,
+           COALESCE((SELECT SUM(amount) FROM supplier_payments), 0) + COALESCE((SELECT SUM(paid_amount) FROM raw_material_purchases), 0) as total_paid_all_time
+    FROM suppliers
+  `).get(today, today) || {
+    total_suppliers: 0, total_payable: 0, total_advance: 0,
+    suppliers_with_balance: 0, suppliers_zero_balance: 0,
+    payments_made_today: 0, purchases_cash_today: 0, total_paid_all_time: 0
+  };
+  supplierStats.total_paid_today = (supplierStats.payments_made_today || 0) + (supplierStats.purchases_cash_today || 0);
+
   return {
     rawMaterials: rawStats,
     singleItems: singleStats,
@@ -7218,7 +8545,9 @@ function getIcecreamFactorySummary(targetDate) {
       cartons_sold: todayCartons.total_sold_today,
       ctns_sold: todayCartons.ctns_sold_today,
       shopers_sold: todayCartons.shopers_sold_today
-    }
+    },
+    salesmenKhata: salesmenStats,
+    suppliersKhata: supplierStats
   };
 }
 
@@ -7232,16 +8561,16 @@ module.exports = {
   // Chocolate Production & Stock
   getChocolateStock, getChocolateBatches, createChocolateBatch, deleteChocolateBatch, getChocolateLogs,
   // Suppliers & Vendor Khata
-  getSuppliers, getSupplier, saveSupplier, deleteSupplier, paySupplier, deleteSupplierPayment, updateSupplierPayment, getSupplierLedger,
+  getSuppliers, getSupplier, saveSupplier, deleteSupplier, paySupplier, getSupplierPayment, deleteSupplierPayment, updateSupplierPayment, getSupplierLedger, getAllSupplierTransactions,
   // Stage 2: Single Items Production
   getIcecreamItems, getIcecreamItem, saveIcecreamItem, deleteIcecreamItem, runProductionBatch, getProductionBatches, getProductionBatch, updateProductionBatch, deleteProductionBatch,
   // Stage 3: Packed Cartons
-  getPackedCartons, getPackedCarton, findCartonByBarcode, savePackedCarton, deletePackedCarton, incrementCartonStickersPrinted, runCartonPacking, getPackingBatches, getPackingBatch, updatePackingBatch, deletePackingBatch,
+  getPackedCartons, getPackedCarton, findCartonByBarcode, savePackedCarton, deletePackedCarton, incrementCartonStickersPrinted, runCartonPacking, runBatchCartonPacking, getPackingBatches, getPackingBatch, updatePackingBatch, deletePackingBatch,
   // Stage 4: Cars & Delivery Loading
   getCars, getCar, saveCar, deleteCar, getCarInventory, loadCarStock, unloadCarStock, getCarLoadingBatches, getCarLoadingBatch, updateCarLoadingBatch, deleteCarLoadingBatch,
   // Stage 5: Shop Deliveries, Sales & Returns
-  saveShopDelivery, getNextDeliveryInvoiceNo, getShopDeliveries, getShopDelivery, updateShopDelivery, deleteShopDelivery, receiveShopPayment, updateShopPayment, getShopLedger, deleteShopPayment, getCarSalesReport, getIcecreamFactorySummary, getLocalDateString,
-  processShopReturn, getShopReturns, getShopReturn, deleteShopReturn, recalculateDeliveryTotals, syncShopKhataBalance, reconcileReturnsAndBalances, syncSupplierBalance,
+  saveShopDelivery, getNextDeliveryInvoiceNo, getShopDeliveries, getShopDelivery, updateShopDelivery, deleteShopDelivery, receiveShopPayment, getShopPayment, getNextShopPaymentReceiptNo, updateShopPayment, getShopLedger, getAllSalesmanTransactions, deleteShopPayment, getCarSalesReport, getIcecreamFactorySummary, getLocalDateString,
+  processShopReturn, getNextReturnNo, getShopReturns, getShopReturn, deleteShopReturn, recalculateDeliveryTotals, syncShopKhataBalance, reconcileReturnsAndBalances, syncSupplierBalance,
 
   init, getDbPath, getDbPathForBranch, close, backupDatabase, clearAllData,
     addProductStock, getRateHistory, deleteRateHistory, getAllRatesList, markProposalPaid,

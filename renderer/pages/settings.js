@@ -26,15 +26,17 @@ const Settings = {
       : 'zoom-preset-btn px-2.5 py-2 rounded-lg text-xs font-bold border transition-all text-center cursor-pointer bg-white text-slate-700 border-slate-200 hover:border-blue-400 hover:bg-slate-50';
 
     container.innerHTML = `
-      <div class="flex justify-between items-center mb-6 flex-wrap gap-4 no-print">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 border border-amber-200/80 flex items-center justify-center shrink-0 shadow-2xs">
-            <i data-lucide="settings" class="w-5 h-5"></i>
+      <!-- Header Banner -->
+      <div class="bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 text-white p-4 px-5 rounded-2xl shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border border-slate-800/80 mb-5 shrink-0 no-print">
+        <div>
+          <div class="flex items-center gap-2 mb-1">
+            <span class="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono text-[11px] font-black border border-amber-500/30">SETTINGS</span>
+            <h2 class="text-2xl font-black tracking-tight text-white">Factory Settings</h2>
           </div>
-          <h2 class="text-xl md:text-2xl font-black text-slate-900 tracking-tight">Factory Settings</h2>
+          <p class="text-xs text-slate-300 font-medium">Configure company profile, security passwords, display scale &amp; LAN terminal roles.</p>
         </div>
         <div>
-          <button type="submit" form="settings-form" id="btn-save-profile" class="h-10 px-5 bg-accent hover:bg-amber-500 text-slate-950 font-bold text-sm rounded-xl flex items-center gap-2 shadow-sm hover:shadow transition-all active:scale-95 border border-amber-400/50 cursor-pointer">
+          <button type="submit" form="settings-form" id="btn-save-profile" class="h-10 px-5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs rounded-xl flex items-center gap-2 shadow-md hover:shadow-lg transition-all active:scale-95 cursor-pointer">
             <i data-lucide="save" class="w-4 h-4 stroke-[2.5]"></i> Save Profile
           </button>
         </div>
@@ -174,7 +176,7 @@ const Settings = {
                       <span id="set-lan-ip-display" class="font-mono font-bold text-xs bg-slate-100 text-slate-800 px-2 py-0.5 rounded border border-slate-200">Loading...</span>
                     </div>
                     <p class="text-xs text-slate-500 mb-2.5" id="set-lan-desc">
-                      Packing (PC 2) and Sales (PC 3) connect to this address over factory Wi-Fi for live sync.
+                      Packing (PC 2) and Cars &amp; Loading (PC 3) connect to this address over factory Wi-Fi for live sync.
                     </p>
 
                     <div class="flex items-center gap-2 flex-wrap">
@@ -732,14 +734,14 @@ const Settings = {
         if (title) title.textContent = 'Connected Main Server Address';
         if (ipDisplay) ipDisplay.textContent = host || 'Not Configured';
         if (desc) desc.textContent = 'This terminal is restricted to Carton Packing and the Daily Barcode Scan Counter. Scans are saved directly to PC 1.';
-      } else if (role === 'sales') {
+      } else if (role === 'car-loading' || role === 'sales') {
         if (badge) {
-          badge.className = 'text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 flex items-center gap-1.5 shadow-2xs';
-          badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> PC 3: Sales Counter';
+          badge.className = 'text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 flex items-center gap-1.5 shadow-2xs';
+          badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span> PC 3: Cars &amp; Loading';
         }
         if (title) title.textContent = 'Connected Main Server Address';
         if (ipDisplay) ipDisplay.textContent = host || 'Not Configured';
-        if (desc) desc.textContent = 'This terminal is restricted to POS New Sale billing. Products, prices, and stock are synced live from PC 1.';
+        if (desc) desc.textContent = 'This terminal is restricted to Cars & Loading and creating delivery loading slips. Vehicles and stock are synced live from PC 1.';
       } else {
         if (badge) {
           badge.className = 'text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1.5 shadow-2xs';
@@ -747,7 +749,7 @@ const Settings = {
         }
         if (title) title.textContent = 'Main PC Connection Address';
         if (ipDisplay) ipDisplay.textContent = `${localIp}:4321`;
-        if (desc) desc.textContent = 'Packing Station (PC 2) and Sales Counter (PC 3) connect to this address over factory Wi-Fi. Real-time updates sync instantly.';
+        if (desc) desc.textContent = 'Packing Station (PC 2) and Cars & Loading (PC 3) connect to this address over factory Wi-Fi. Real-time updates sync instantly.';
       }
     } catch (e) {
       console.warn('Error loading LAN status in settings:', e);

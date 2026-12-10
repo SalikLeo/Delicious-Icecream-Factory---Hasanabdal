@@ -235,37 +235,37 @@ window.ItemSales = {
       <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden h-[calc(100vh-230px)] flex flex-col">
         <div class="overflow-auto flex-1 relative">
           <table class="w-full text-sm text-left border-collapse border-b border-slate-200">
-            <thead class="bg-slate-50 text-slate-500 uppercase text-[11px] font-black tracking-wider sticky top-0 z-10 shadow-sm border-b border-slate-200">
-              <tr class="border-b border-slate-200">
-                <th class="px-2 py-2.5 text-center w-10 border-r border-slate-200 text-slate-400 bg-slate-50 font-black text-[12px]">#</th>
-                <th class="px-4 py-2.5 border-r border-slate-200 bg-slate-50 font-black text-[11px] uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors" onclick="ItemSales.toggleColumnSort('name')">
+            <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 border-b-2 border-amber-300 shadow-xs select-none">
+              <tr class="bg-amber-100 border-b-2 border-amber-300">
+                <th class="px-2 py-2.5 text-center w-10 border-r border-amber-200 text-amber-950 bg-amber-100 font-black text-xs">#</th>
+                <th class="px-4 py-2.5 border-r border-amber-200 bg-amber-100 text-amber-950 font-black text-[11px] uppercase tracking-wider cursor-pointer hover:bg-amber-200 transition-colors" onclick="ItemSales.toggleColumnSort('name')">
                   <div class="flex items-center justify-between gap-1">
                     <span>Item Name / Description</span>
-                    <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-slate-400"></i>
+                    <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-amber-800/40"></i>
                   </div>
                 </th>
-                <th class="px-4 py-2.5 border-r border-slate-200 bg-slate-50 font-black text-[11px] uppercase tracking-wider text-center w-20">Unit</th>
-                <th class="px-4 py-2.5 border-r border-slate-200 bg-slate-50 font-black text-[11px] uppercase tracking-wider text-center w-24 cursor-pointer hover:bg-slate-100 transition-colors" onclick="ItemSales.toggleColumnSort('qty')">
+                <th class="px-4 py-2.5 border-r border-amber-200 bg-amber-100 text-amber-950 font-black text-[11px] uppercase tracking-wider text-center w-20">Unit</th>
+                <th class="px-4 py-2.5 border-r border-amber-200 bg-amber-100 text-amber-950 font-black text-[11px] uppercase tracking-wider text-center w-24 cursor-pointer hover:bg-amber-200 transition-colors" onclick="ItemSales.toggleColumnSort('qty')">
                   <div class="flex items-center justify-center gap-1">
                     <span>Qty Sold</span>
-                    <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-slate-400"></i>
+                    <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-amber-800/40"></i>
                   </div>
                 </th>
-                <th class="px-4 py-2.5 border-r border-slate-200 text-right bg-slate-50 font-black text-[11px] uppercase tracking-wider w-28">Avg Price</th>
-                <th class="px-4 py-2.5 border-r border-slate-200 text-right bg-slate-50 font-black text-[11px] uppercase tracking-wider w-28">Total Cost</th>
-                <th class="px-4 py-2.5 border-r border-slate-200 text-right bg-slate-50 font-black text-[11px] uppercase tracking-wider w-32 cursor-pointer hover:bg-slate-100 transition-colors" onclick="ItemSales.toggleColumnSort('revenue')">
+                <th class="px-4 py-2.5 border-r border-amber-200 text-right bg-amber-100 text-amber-950 font-black text-[11px] uppercase tracking-wider w-28">Avg Price</th>
+                <th class="px-4 py-2.5 border-r border-amber-200 text-right bg-amber-100 text-amber-950 font-black text-[11px] uppercase tracking-wider w-28">Total Cost</th>
+                <th class="px-4 py-2.5 border-r border-amber-200 text-right bg-amber-100 text-amber-950 font-black text-[11px] uppercase tracking-wider w-32 cursor-pointer hover:bg-amber-200 transition-colors" onclick="ItemSales.toggleColumnSort('revenue')">
                   <div class="flex items-center justify-end gap-1">
                     <span>Total Sales</span>
-                    <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-slate-400"></i>
+                    <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-amber-800/40"></i>
                   </div>
                 </th>
-                <th class="px-4 py-2.5 border-r border-slate-200 text-right bg-slate-50 font-black text-[11px] uppercase tracking-wider w-32 cursor-pointer hover:bg-slate-100 transition-colors" onclick="ItemSales.toggleColumnSort('profit')">
+                <th class="px-4 py-2.5 border-r border-amber-200 text-right bg-amber-100 text-amber-950 font-black text-[11px] uppercase tracking-wider w-32 cursor-pointer hover:bg-amber-200 transition-colors" onclick="ItemSales.toggleColumnSort('profit')">
                   <div class="flex items-center justify-end gap-1">
                     <span>Profit</span>
-                    <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-slate-400"></i>
+                    <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-amber-800/40"></i>
                   </div>
                 </th>
-                <th class="px-4 py-2.5 text-center bg-slate-50 font-black text-[11px] uppercase tracking-wider w-20">Margin</th>
+                <th class="px-4 py-2.5 text-center bg-amber-100 text-amber-950 font-black text-[11px] uppercase tracking-wider w-20">Margin</th>
               </tr>
             </thead>
             <tbody id="item-sales-list-body" class="divide-y divide-slate-200 bg-white"></tbody>

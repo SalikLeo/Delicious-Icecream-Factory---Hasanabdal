@@ -5,6 +5,9 @@ window.CarLoading = {
   selectedCarId: null,
   activeTab: 'cars', // 'cars' | 'dispatch' | 'history'
   dispatchItems: {}, // { carton_id: qty_to_load }
+  editingBatch: null,
+  editingDate: null,
+  editingNotes: '',
   dispatches: [],
   searchQuery: '',
   sortField: 'car_number', // 'car_number' | 'driver_name' | 'loaded_cartons' | 'deliveries' for cars; 'date' | 'dispatch_no' | 'car_number' | 'driver_name' | 'total_cartons' for history
@@ -23,6 +26,7 @@ window.CarLoading = {
       this.cars = await window.api.getCars() || [];
       this.cartons = await window.api.getPackedCartons() || [];
       this.dispatches = await window.api.getCarLoadingBatches() || [];
+      this.shops = (window.api && window.api.getShops) ? (await window.api.getShops() || []) : [];
 
       this.carInventories = {};
       await Promise.all((this.cars || []).map(async (c) => {
@@ -39,6 +43,9 @@ window.CarLoading = {
       }
 
       this.renderUI();
+      if (document.getElementById('cars-list-search-inp')) {
+        this.openCarsListModal(this.carsListSearchQuery || '');
+      }
     } catch (e) {
       console.error('Failed to load cars/loading data:', e);
       if (this.container) {
@@ -103,6 +110,17 @@ window.CarLoading = {
 
   handleBarcodeScan(rawBarcode) {
     if (!rawBarcode) return false;
+    if (document.getElementById('pre-load-scan-modal')) {
+      return this.handlePreLoadScanBarcode(rawBarcode);
+    }
+    if (document.getElementById('pre-slip-create-modal')) {
+      return false;
+    }
+    if (this.activeTab === 'pre-slips') {
+      app.playBeep?.('warning');
+      app.showToast('Please select a car / Pre-Loading Slip and click "Load Now" first before scanning.', 'warning');
+      return false;
+    }
     const barcode = String(rawBarcode).trim().toLowerCase();
     if (!barcode) return false;
 
@@ -168,14 +186,17 @@ window.CarLoading = {
             <p class="text-xs text-slate-300 font-medium">Load packed cartons into delivery cars/vans. Always know what is loaded in each car right now.</p>
           </div>
           <div class="flex items-center gap-2.5 flex-wrap">
+            <button onclick="CarLoading.openCarsListModal()" class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 transition-all flex items-center gap-2 cursor-pointer shadow-xs active:scale-95" title="View & Edit Registered Cars">
+              <i data-lucide="list" class="w-4 h-4 text-amber-600"></i> Cars List
+            </button>
+            <button onclick="CarLoading.openCarModal()" class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 transition-all flex items-center gap-2 cursor-pointer shadow-xs active:scale-95">
+              <i data-lucide="truck" class="w-4 h-4 text-blue-600"></i> Add Car / Van
+            </button>
+            <button onclick="CarLoading.openNewLoadingSlipModal()" class="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-black text-xs rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer">
+              <i data-lucide="clipboard-list" class="w-4 h-4"></i> New Loading Slips
+            </button>
             <button onclick="CarLoading.switchTab('dispatch')" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-black text-xs rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer">
               <i data-lucide="package-check" class="w-4 h-4"></i> Load Car
-            </button>
-            <button onclick="CarLoading.openCarsListModal()" class="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs rounded-xl border border-slate-700 transition-all flex items-center gap-2 cursor-pointer shadow-xs active:scale-95" title="View & Edit Registered Cars">
-              <i data-lucide="list" class="w-4 h-4 text-amber-400"></i> Cars List
-            </button>
-            <button onclick="CarLoading.openCarModal()" class="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs rounded-xl border border-slate-700 transition-all flex items-center gap-2 cursor-pointer">
-              <i data-lucide="truck" class="w-4 h-4 text-blue-400"></i> Add Car / Van
             </button>
           </div>
         </div>
@@ -223,8 +244,12 @@ window.CarLoading = {
             <button onclick="CarLoading.switchTab('cars')" class="px-4 py-2 rounded-lg text-xs font-black transition-all cursor-pointer ${this.activeTab === 'cars' ? 'bg-white text-slate-950 shadow-xs border border-slate-200/90' : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">
               Delivery Cars &amp; Stock
             </button>
-            <button onclick="CarLoading.switchTab('dispatch')" class="px-4 py-2 rounded-lg text-xs font-black transition-all cursor-pointer ${this.activeTab === 'dispatch' ? 'bg-white text-slate-950 shadow-xs border border-slate-200/90' : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">
-              + Load Car
+            <button onclick="CarLoading.switchTab('dispatch')" class="px-4 py-2 rounded-lg text-xs font-black transition-all cursor-pointer ${this.activeTab === 'dispatch' ? (this.editingBatch ? 'bg-amber-500 text-slate-950 shadow-xs border border-amber-400' : 'bg-white text-slate-950 shadow-xs border border-slate-200/90') : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">
+              ${this.editingBatch && this.activeTab === 'dispatch' ? `✏️ Edit Slip #${this.editingBatch.dispatch_no}` : '+ Load Car'}
+            </button>
+            <button onclick="CarLoading.switchTab('pre-slips')" class="px-4 py-2 rounded-lg text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 ${this.activeTab === 'pre-slips' ? 'bg-white text-slate-950 shadow-xs border border-slate-200/90' : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">
+              <span>Pre-Loading Slips</span>
+              ${this.getPreLoadingSlips().length > 0 ? `<span class="px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">${this.getPreLoadingSlips().length}</span>` : ''}
             </button>
             <button onclick="CarLoading.switchTab('history')" class="px-4 py-2 rounded-lg text-xs font-black transition-all cursor-pointer ${this.activeTab === 'history' ? 'bg-white text-slate-950 shadow-xs border border-slate-200/90' : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">
               Loading Slips
@@ -268,11 +293,24 @@ window.CarLoading = {
                 </select>
               </div>
             </div>
-          ` : ''}
+          ` : (this.editingBatch ? `
+            <!-- Compact Editing Loading Slip Status in Top Tab Bar -->
+            <div class="flex items-center gap-2.5 flex-wrap w-full lg:w-auto justify-end">
+              <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 text-white border border-amber-500/40 shadow-xs">
+                <span class="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-black text-[10px] uppercase tracking-wider">Editing Slip</span>
+                <span class="font-mono font-black text-xs text-amber-300">#${this.editingBatch.dispatch_no}</span>
+                <span class="hidden xl:inline text-[11px] text-slate-300 font-medium">• Add, remove, or adjust items below</span>
+              </div>
+              <button type="button" onclick="CarLoading.cancelEditLoading()"
+                      class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-black transition-all flex items-center gap-1 cursor-pointer active:scale-95 shrink-0">
+                <i data-lucide="x" class="w-3.5 h-3.5"></i> Cancel Edit
+              </button>
+            </div>
+          ` : '')}
         </div>
 
         <!-- Content Area -->
-        <div id="cld-content-area" class="flex-1 bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
+        <div id="cld-content-area" class="flex-1 min-h-0 bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
           ${this.renderActiveTabContent()}
         </div>
 
@@ -292,6 +330,7 @@ window.CarLoading = {
   renderActiveTabContent() {
     if (this.activeTab === 'cars') return this.renderCarsView();
     if (this.activeTab === 'dispatch') return this.renderDispatchView();
+    if (this.activeTab === 'pre-slips') return this.renderPreLoadingSlipsView();
     if (this.activeTab === 'history') return this.renderHistoryView();
     return '';
   },
@@ -359,11 +398,11 @@ window.CarLoading = {
 
   getSortIcon(field) {
     if (this.sortField !== field) {
-      return `<i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-300 ml-1 inline-block"></i>`;
+      return `<i data-lucide="arrow-up-down" class="w-3 h-3 text-amber-800/40 ml-1 inline-block"></i>`;
     }
     return this.sortOrder === 'asc'
-      ? `<i data-lucide="arrow-up" class="w-3 h-3 text-blue-600 ml-1 inline-block"></i>`
-      : `<i data-lucide="arrow-down" class="w-3 h-3 text-blue-600 ml-1 inline-block"></i>`;
+      ? `<i data-lucide="arrow-up" class="w-3 h-3 text-amber-900 ml-1 inline-block"></i>`
+      : `<i data-lucide="arrow-down" class="w-3 h-3 text-amber-900 ml-1 inline-block"></i>`;
   },
 
   clearSearch() {
@@ -399,6 +438,9 @@ window.CarLoading = {
       }
     } else {
       this.renderUI();
+      if (document.getElementById('cars-list-search-inp')) {
+        this.openCarsListModal(this.carsListSearchQuery || '');
+      }
     }
   },
 
@@ -456,41 +498,41 @@ window.CarLoading = {
     return `
       <div class="flex-1 overflow-auto custom-scrollbar flex flex-col">
         <table class="w-full text-left text-xs border-collapse">
-          <thead class="bg-slate-100/70 text-[10px] font-black uppercase text-slate-500 border-b border-slate-200 sticky top-0 z-10 shadow-2xs">
-            <tr>
-              <th class="py-2.5 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
-              <th onclick="CarLoading.toggleCarSort('car_number')" class="py-2.5 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+          <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+            <tr class="bg-amber-100 border-b-2 border-amber-300">
+              <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+              <th onclick="CarLoading.toggleCarSort('car_number')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Vehicle #</span>
                   ${this.getCarSortIcon('car_number')}
                 </div>
               </th>
-              <th onclick="CarLoading.toggleCarSort('driver_name')" class="py-2.5 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CarLoading.toggleCarSort('driver_name')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Driver</span>
                   ${this.getCarSortIcon('driver_name')}
                 </div>
               </th>
-              <th class="py-2.5 px-3 border-r border-slate-200">Phone</th>
-              <th onclick="CarLoading.toggleCarSort('deliveries')" class="py-2.5 px-3 text-center border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Phone</th>
+              <th onclick="CarLoading.toggleCarSort('deliveries')" class="bg-amber-100 py-2.5 px-3 text-center border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-center gap-1">
                   <span>Trips</span>
                   ${this.getCarSortIcon('deliveries')}
                 </div>
               </th>
-              <th onclick="CarLoading.toggleCarSort('loaded_cartons')" class="py-2.5 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CarLoading.toggleCarSort('loaded_cartons')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Loaded Stock</span>
                   ${this.getCarSortIcon('loaded_cartons')}
                 </div>
               </th>
-              <th onclick="CarLoading.toggleCarSort('loaded_value')" class="py-2.5 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CarLoading.toggleCarSort('loaded_value')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Stock Value</span>
                   ${this.getCarSortIcon('loaded_value')}
                 </div>
               </th>
-              <th class="py-2.5 px-3 text-right w-36">Actions</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-right w-36 text-amber-950 font-black">Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100 font-semibold text-slate-700">
@@ -722,11 +764,11 @@ window.CarLoading = {
 
   getCarSortIcon(field) {
     if (this.sortField !== field) {
-      return `<i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-300 ml-1 inline-block"></i>`;
+      return `<i data-lucide="arrow-up-down" class="w-3 h-3 text-amber-800/40 ml-1 inline-block"></i>`;
     }
     return this.sortOrder === 'asc'
-      ? `<i data-lucide="arrow-up" class="w-3 h-3 text-blue-600 ml-1 inline-block"></i>`
-      : `<i data-lucide="arrow-down" class="w-3 h-3 text-blue-600 ml-1 inline-block"></i>`;
+      ? `<i data-lucide="arrow-up" class="w-3 h-3 text-amber-900 ml-1 inline-block"></i>`
+      : `<i data-lucide="arrow-down" class="w-3 h-3 text-amber-900 ml-1 inline-block"></i>`;
   },
 
   async selectCar(carId) {
@@ -950,23 +992,32 @@ window.CarLoading = {
   },
 
   renderDispatchView() {
+    const isEditing = Boolean(this.editingBatch);
     const activeCar = this.cars.find(c => c.id === this.selectedCarId) || this.cars[0];
+    const dateVal = isEditing
+      ? (this.editingDate || new Date().toISOString().split('T')[0])
+      : new Date().toISOString().split('T')[0];
+    const notesVal = isEditing ? (this.editingNotes || '') : '';
 
     return `
-      <div class="p-4 md:p-6 overflow-y-auto flex-1 custom-scrollbar w-full space-y-4">
-        <div class="w-full space-y-4">
-          
-          <!-- Dispatch Form Header -->
-          <div class="p-5 bg-gradient-to-r from-blue-50 to-slate-50 border border-blue-200 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-            <div>
-              <span class="text-[10px] font-black uppercase tracking-wider text-blue-800 bg-blue-100 px-2 py-0.5 rounded-md">CAR LOADING</span>
-              <h3 class="text-lg font-black text-slate-900 mt-1">Load Cartons into Car</h3>
-              <p class="text-xs text-slate-500 font-medium">Cartons will be deducted from factory freezer and transferred to car inventory.</p>
+      <div class="p-3 md:p-4 flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden w-full">
+        <!-- Compact Dispatch Form Header -->
+        <div class="shrink-0 p-2.5 px-3.5 bg-gradient-to-r from-blue-50 to-slate-50 border border-blue-200 rounded-xl flex flex-col lg:flex-row justify-between items-start lg:items-center gap-2.5">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] font-black uppercase tracking-wider ${isEditing ? 'text-amber-900 bg-amber-100 border border-amber-300/60' : 'text-blue-800 bg-blue-100'} px-2 py-0.5 rounded-md shrink-0">${isEditing ? 'EDIT LOADING SLIP' : 'CAR LOADING'}</span>
+              <h3 class="text-sm font-black text-slate-900 truncate">${isEditing ? `Update Items on ${this.editingBatch.dispatch_no}` : 'Load Cartons into Car'}</h3>
+            </div>
+            <p class="text-[11px] text-slate-500 font-medium mt-0.5">Cartons are deducted from factory freezer and synced with vehicle inventory.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-end">
+            <div class="flex-1 sm:flex-initial min-w-[190px]">
+              <input type="text" id="dsp-notes" value="${notesVal.replace(/"/g, '&quot;')}" placeholder="Gatepass remarks / notes..."
+                     class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-blue-500 shadow-2xs">
             </div>
             <div>
-              <label class="block text-[10px] font-black uppercase text-slate-400 mb-1">Target Car / Vehicle *</label>
               <select id="dsp-car-select" onchange="CarLoading.onDispatchCarChange(this.value)"
-                      class="px-3.5 py-2.5 bg-white border-2 border-blue-400 rounded-xl text-xs font-black text-slate-900 outline-none focus:ring-2 focus:ring-blue-100 shadow-sm">
+                      class="px-3 py-1.5 bg-white border-2 border-blue-400 rounded-xl text-xs font-black text-slate-900 outline-none focus:ring-2 focus:ring-blue-100 shadow-sm">
                 ${this.cars.map(c => {
                   const ctns = c.total_loaded_ctns !== undefined ? c.total_loaded_ctns : (c.total_loaded_cartons || 0);
                   const shopers = c.total_loaded_shopers || 0;
@@ -979,32 +1030,34 @@ window.CarLoading = {
               </select>
             </div>
           </div>
+        </div>
 
-          <!-- Table of Carton Products to Load -->
-          <div class="border border-slate-200 rounded-2xl overflow-hidden shadow-2xs bg-white">
-            <div class="p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-              <div>
-                <h4 class="font-black text-sm text-slate-900">Select Cartons to Load</h4>
-                <p class="text-[11px] text-slate-400 font-medium">Scan carton barcode or enter quantity to load</p>
+        <!-- Table of Carton Products to Load -->
+        <div class="flex-1 min-h-0 border border-slate-200 rounded-xl overflow-hidden shadow-2xs bg-white flex flex-col">
+          <div class="shrink-0 px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+            <div>
+              <h4 class="font-black text-xs text-slate-900">Select Cartons to Load</h4>
+              <p class="text-[10.5px] text-slate-400 font-medium">Scan carton barcode or enter quantity to load (set 0 to remove an item)</p>
+            </div>
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <!-- Barcode scan input -->
+              <div class="relative min-w-[190px]">
+                <i data-lucide="scan-barcode" class="w-3.5 h-3.5 text-blue-500 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
+                <input type="text" id="dsp-barcode-scan"
+                       onkeydown="if(event.key==='Enter'){event.preventDefault(); CarLoading.handleBarcodeScan(this.value); this.value='';}"
+                       placeholder="Scan carton barcode..."
+                       class="pl-8 pr-3 py-1 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none focus:border-blue-500 shadow-2xs">
               </div>
-              <div class="flex items-center gap-3 flex-wrap">
-                <!-- Barcode scan input -->
-                <div class="relative min-w-[200px]">
-                  <i data-lucide="scan-barcode" class="w-3.5 h-3.5 text-blue-500 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
-                  <input type="text" id="dsp-barcode-scan"
-                         onkeydown="if(event.key==='Enter'){event.preventDefault(); CarLoading.handleBarcodeScan(this.value); this.value='';}"
-                         placeholder="Scan carton barcode..."
-                         class="pl-8 pr-3 py-1 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none focus:border-blue-500 shadow-2xs">
-                </div>
-                <div class="text-right">
-                  <span class="text-xs font-bold text-slate-500">Loading Date:</span>
-                  <input type="date" id="dsp-date" value="${new Date().toISOString().split('T')[0]}" class="ml-1 px-2.5 py-1 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-800 outline-none">
-                </div>
+              <div class="text-right">
+                <span class="text-xs font-bold text-slate-500">Loading Date:</span>
+                <input type="date" id="dsp-date" value="${dateVal}" class="ml-1 px-2.5 py-1 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-800 outline-none">
               </div>
             </div>
+          </div>
 
-            <table class="w-full text-left text-xs">
-              <thead class="bg-slate-100/70 text-[10px] font-black uppercase text-slate-500 border-b border-slate-200">
+          <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead class="bg-slate-100 text-[10px] font-black uppercase text-slate-500 border-b border-slate-200 sticky top-0 z-10">
                 <tr>
                   <th class="py-2 px-3 border-r border-slate-200">Item</th>
                   <th class="py-2 px-3 text-center border-r border-slate-200">Pack Size</th>
@@ -1019,42 +1072,42 @@ window.CarLoading = {
               </tbody>
               <tfoot class="bg-slate-100/95 border-t-2 border-slate-300 font-black text-xs text-slate-900 sticky bottom-0 z-10 shadow-sm" id="dsp-table-foot">
                 <tr class="bg-slate-100 border-t-2 border-slate-300">
-                  <td class="py-2.5 px-3 border-r border-slate-300 text-left">
+                  <td class="py-2 px-3 border-r border-slate-300 text-left">
                     <div class="flex items-center gap-1.5 font-black text-slate-900 text-xs uppercase tracking-wider">
                       <span class="text-blue-700 font-black">TOTAL:</span>
                       <span id="dsp-foot-items">0 Items</span>
                     </div>
                   </td>
-                  <td class="py-2.5 px-3 border-r border-slate-300 text-center text-slate-400 font-bold">-</td>
-                  <td class="py-2.5 px-3 border-r border-slate-300 text-right font-black text-blue-700 text-sm tabular-nums" id="dsp-foot-already">
+                  <td class="py-2 px-3 border-r border-slate-300 text-center text-slate-400 font-bold">-</td>
+                  <td class="py-2 px-3 border-r border-slate-300 text-right font-black text-blue-700 text-sm tabular-nums" id="dsp-foot-already">
                     0 ctns
                   </td>
-                  <td class="py-2.5 px-3 border-r border-slate-300 text-right font-black text-purple-800 text-sm tabular-nums" id="dsp-foot-warehouse">
+                  <td class="py-2 px-3 border-r border-slate-300 text-right font-black text-purple-800 text-sm tabular-nums" id="dsp-foot-warehouse">
                     0 ctns
                   </td>
-                  <td class="py-2.5 px-3 border-r border-slate-300 text-right font-black text-blue-700 text-sm tabular-nums bg-blue-50/70" id="dsp-foot-loading">
+                  <td class="py-2 px-3 border-r border-slate-300 text-right font-black text-blue-700 text-sm tabular-nums bg-blue-50/70" id="dsp-foot-loading">
                     0 ctns
                   </td>
-                  <td class="py-2.5 px-3 text-right font-black text-slate-900 text-sm tabular-nums" id="dsp-foot-after">
+                  <td class="py-2 px-3 text-right font-black text-slate-900 text-sm tabular-nums" id="dsp-foot-after">
                     0 ctns
                   </td>
                 </tr>
               </tfoot>
             </table>
-
-            <div class="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-3">
-              <div class="text-xs font-black text-slate-700" id="dsp-summary-text">
-                Total Cartons Being Loaded: <span class="text-blue-600 text-sm" id="dsp-total-load-count">0</span>
-              </div>
-              <div class="flex items-center gap-2">
-                <button type="button" onclick="CarLoading.dispatchItems = {}; CarLoading.switchTab('cars')" class="px-4 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-100 cursor-pointer">Cancel</button>
-                <button type="button" id="dsp-submit-btn" onclick="CarLoading.submitDispatch()" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white rounded-xl text-xs font-black shadow-md transition-all flex items-center gap-2 cursor-pointer">
-                  <i data-lucide="check-circle" class="w-4 h-4"></i> Confirm Loading &amp; Print Sheet
-                </button>
-              </div>
-            </div>
           </div>
 
+          <!-- Sticky Action Footer -->
+          <div class="shrink-0 px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-2 z-20">
+            <div class="text-xs font-black text-slate-700" id="dsp-summary-text">
+              Total Cartons Being Loaded: <span class="text-blue-600 text-sm" id="dsp-total-load-count">0</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="${isEditing ? 'CarLoading.cancelEditLoading()' : "CarLoading.dispatchItems = {}; CarLoading.switchTab('cars')"}" class="px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-100 cursor-pointer">Cancel</button>
+              <button type="button" id="dsp-submit-btn" onclick="CarLoading.submitDispatch()" class="px-5 py-2 ${isEditing ? 'bg-amber-600 hover:bg-amber-500' : 'bg-blue-600 hover:bg-blue-500'} active:scale-95 text-white rounded-xl text-xs font-black shadow-md transition-all flex items-center gap-2 cursor-pointer">
+                <i data-lucide="check-circle" class="w-4 h-4"></i> ${isEditing ? 'Update Loading Slip & Print' : 'Confirm Loading & Print Sheet'}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -1062,7 +1115,9 @@ window.CarLoading = {
 
   async onDispatchCarChange(carId) {
     this.selectedCarId = Number(carId);
-    this.dispatchItems = {};
+    if (!this.editingBatch) {
+      this.dispatchItems = {};
+    }
     await this.renderDispatchRows();
   },
 
@@ -1088,6 +1143,14 @@ window.CarLoading = {
     const invMap = {};
     inv.forEach(i => invMap[i.carton_id] = i.cartons_loaded || 0);
 
+    const isEditingSameCar = Boolean(this.editingBatch && Number(this.editingBatch.car_id) === Number(carId));
+    const origMap = {};
+    if (isEditingSameCar && Array.isArray(this.editingBatch.items)) {
+      this.editingBatch.items.forEach(it => {
+        origMap[it.carton_id] = (origMap[it.carton_id] || 0) + (Number(it.cartons_loaded) || 0);
+      });
+    }
+
     if (this.cartons.length === 0) {
       tbody.innerHTML = `<tr><td colspan="6" class="p-8 text-center text-slate-400">No carton products registered in factory stock.</td></tr>`;
       return;
@@ -1097,16 +1160,20 @@ window.CarLoading = {
       const isShoper = c.package_type === 'shoper';
       const unitAbbr = isShoper ? 'shoper' : 'ctn';
       const unitsAbbr = isShoper ? 'shopers' : 'ctns';
-      const inCar = invMap[c.id] || 0;
+      const rawInCar = invMap[c.id] || 0;
+      const origQty = origMap[c.id] || 0;
+      const inCar = isEditingSameCar ? Math.max(0, rawInCar - origQty) : rawInCar;
       const warehouse = c.factory_carton_stock || 0;
+      const maxAllowed = warehouse + origQty;
       const curQty = this.dispatchItems?.[c.id] || '';
 
       return `
-        <tr class="hover:bg-slate-50">
+        <tr class="${Number(curQty) > 0 ? 'bg-blue-50/40' : 'hover:bg-slate-50'}">
           <td class="py-1.5 px-3 border-r border-slate-200">
             <div class="flex items-center gap-1.5">
               <span class="font-black text-slate-900 text-xs">${c.carton_name}</span>
               <span class="px-1.5 py-0.5 rounded ${isShoper ? 'bg-sky-50 text-sky-800 border-sky-300' : 'bg-purple-50 text-purple-800 border-purple-200'} border text-[9px] font-black uppercase">${isShoper ? 'Shoper' : 'Carton'}</span>
+              ${origQty > 0 ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-black">On Slip: ${origQty}</span>` : ''}
             </div>
             <div class="text-[10px] text-slate-400 leading-tight">Rate: Rs. ${c.carton_sale_price}</div>
           </td>
@@ -1117,7 +1184,7 @@ window.CarLoading = {
           </td>
           <td class="py-1.5 px-3 text-right border-r border-slate-200">
             <div class="flex items-center justify-end gap-1.5">
-              <input type="number" min="0" max="${warehouse}" data-carton-id="${c.id}" data-in-car="${inCar}" data-warehouse="${warehouse}"
+              <input type="number" min="0" max="${maxAllowed}" data-carton-id="${c.id}" data-in-car="${inCar}" data-warehouse="${maxAllowed}"
                      value="${curQty}" placeholder="0" oninput="CarLoading.onLoadQtyChange(this)"
                      class="dsp-qty-input w-20 px-2 py-1 bg-white border border-slate-300 rounded-lg text-center font-black text-xs text-slate-900 outline-none focus:border-blue-500 tabular-nums">
             </div>
@@ -1130,7 +1197,8 @@ window.CarLoading = {
     }).join('');
 
     const totalItems = this.cartons.length;
-    const totalAlreadyInCar = this.cartons.reduce((sum, c) => sum + (invMap[c.id] || 0), 0);
+    const totalOrigOnSlip = Object.values(origMap).reduce((s, v) => s + v, 0);
+    const totalAlreadyInCar = Math.max(0, this.cartons.reduce((sum, c) => sum + (invMap[c.id] || 0), 0) - totalOrigOnSlip);
     const totalWarehouseStock = this.cartons.reduce((sum, c) => sum + (c.factory_carton_stock || 0), 0);
     this._dispatchTotalAlready = totalAlreadyInCar;
 
@@ -1214,6 +1282,8 @@ window.CarLoading = {
   async submitDispatch() {
     const carId = Number(document.getElementById('dsp-car-select')?.value);
     const date = document.getElementById('dsp-date')?.value || new Date().toISOString().split('T')[0];
+    const notes = document.getElementById('dsp-notes')?.value?.trim() || '';
+    const isEditing = Boolean(this.editingBatch);
 
     if (!carId) {
       app.showAlert({ title: 'Select Vehicle', message: 'Please select a delivery vehicle.' });
@@ -1265,118 +1335,159 @@ window.CarLoading = {
       ? `${totalCtns + totalShopers} units (${totalCtns} cartons, ${totalShopers} shopers)`
       : (totalShopers > 0 ? `${totalShopers} shopers` : `${totalCtns} cartons`);
 
+    if (isEditing) {
+      const oldMap = {};
+      (this.editingBatch.items || []).forEach(it => {
+        oldMap[it.carton_id] = (oldMap[it.carton_id] || 0) + (Number(it.cartons_loaded) || 0);
+      });
+      const newMap = {};
+      items.forEach(it => {
+        newMap[it.carton_id] = (newMap[it.carton_id] || 0) + (Number(it.cartons_to_load) || 0);
+      });
+      const allIds = new Set([...Object.keys(oldMap).map(Number), ...Object.keys(newMap).map(Number)]);
+      const editChanges = Array.from(allIds).map(cId => {
+        const prevQty = oldMap[cId] || 0;
+        const newQty = newMap[cId] || 0;
+        const c = this.cartons.find(x => x.id === cId);
+        const oldRow = (this.editingBatch.items || []).find(o => o.carton_id === cId);
+        return {
+          carton_id: cId,
+          carton_name: c ? c.carton_name : (oldRow ? oldRow.carton_name : `Item #${cId}`),
+          package_type: c ? (c.package_type || 'carton') : (oldRow?.package_type || 'carton'),
+          pieces_per_carton: c ? c.pieces_per_carton : (oldRow?.pieces_per_carton || 20),
+          sale_price: c ? c.carton_sale_price : (oldRow?.sale_price || 0),
+          prev_qty: prevQty,
+          new_qty: newQty,
+          delta: newQty - prevQty
+        };
+      });
+
+      const previewBatch = {
+        ...this.editingBatch,
+        car_id: carId,
+        car_number: targetCar ? targetCar.car_number : this.editingBatch.car_number,
+        driver_name: targetCar ? targetCar.driver_name : this.editingBatch.driver_name,
+        phone: targetCar ? targetCar.phone : this.editingBatch.phone,
+        date,
+        notes,
+        total_cartons: items.reduce((s, it) => s + it.cartons_to_load, 0),
+        total_ctns: totalCtns,
+        total_shopers: totalShopers,
+        items: items.map(it => {
+          const c = this.cartons.find(x => x.id === it.carton_id);
+          return {
+            carton_id: it.carton_id,
+            carton_name: c ? c.carton_name : `Item #${it.carton_id}`,
+            package_type: c ? (c.package_type || 'carton') : 'carton',
+            pieces_per_carton: c ? c.pieces_per_carton : 20,
+            cartons_loaded: it.cartons_to_load,
+            sale_price: c ? c.carton_sale_price : 0
+          };
+        })
+      };
+
+      const html = this.buildLoadingGatePassHtml(previewBatch, editChanges);
+      const batchIdToUpdate = this.editingBatch.id;
+
+      app.showA5Preview(html, `Preview Updated Loading Slip - ${this.editingBatch.dispatch_no} (A5)`, {
+        confirmText: 'Confirm & Print',
+        cancelText: 'Back to Edit',
+        onConfirm: async () => {
+          app.showLoading?.();
+          try {
+            const res = await window.api.updateCarLoadingBatch(batchIdToUpdate, {
+              car_id: carId,
+              date,
+              notes,
+              items
+            });
+
+            if (res && res.success) {
+              try {
+                localStorage.setItem(`car_loading_edit_changes_${batchIdToUpdate}`, JSON.stringify(editChanges));
+              } catch (e) {}
+              this.editingBatch = null;
+              this.editingDate = null;
+              this.editingNotes = '';
+              this.dispatchItems = {};
+              app.showToast(`Loading Slip #${res.dispatchNo} updated!`, 'success');
+              await app.printA5Document(html, `Vehicle Loading Slip - ${res.dispatchNo}`);
+              await this.loadData();
+              this.switchTab('history');
+            } else {
+              app.showAlert({ title: 'Loading Error', message: res?.error || 'Failed to update loading slip.' });
+            }
+          } finally {
+            app.hideLoading?.();
+          }
+        }
+      });
+      return;
+    }
+
     app.showConfirm({
       title: 'Confirm Car Loading',
       message: `
         <div class="text-left space-y-3">
           <p class="text-xs text-slate-600">
-            Are you sure you want to load <b class="font-black text-blue-700 text-sm">${loadingSummaryStr}</b> into vehicle <b class="font-black text-slate-900">${carName}</b>${driverName ? ` (Driver: <b>${driverName}</b>)` : ''}?
+            ${isEditing
+              ? `Update loading slip <b>#${this.editingBatch.dispatch_no}</b> with <b class="font-black text-blue-700 text-sm">${loadingSummaryStr}</b> for vehicle <b class="font-black text-slate-900">${carName}</b>${driverName ? ` (Driver: <b>${driverName}</b>)` : ''}?`
+              : `Are you sure you want to load <b class="font-black text-blue-700 text-sm">${loadingSummaryStr}</b> into vehicle <b class="font-black text-slate-900">${carName}</b>${driverName ? ` (Driver: <b>${driverName}</b>)` : ''}?`}
           </p>
           <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-xl max-h-48 overflow-y-auto">
-            <div class="text-[10px] font-black uppercase text-slate-400 tracking-wider mb-1">Cartons Being Transferred:</div>
+            <div class="text-[10px] font-black uppercase text-slate-400 tracking-wider mb-1">Cartons ${isEditing ? 'On Updated Slip' : 'Being Transferred'}:</div>
             ${itemsListHtml}
           </div>
           <p class="text-[11px] text-amber-700 bg-amber-50 p-2 rounded-lg border border-amber-200 font-medium">
-            ⚠️ Cartons will be deducted from Factory Warehouse Stock and transferred into this car's inventory.
+            ⚠️ ${isEditing
+              ? 'Warehouse stock and vehicle inventory will be automatically adjusted for any added, removed, or changed items.'
+              : "Cartons will be deducted from Factory Warehouse Stock and transferred into this car's inventory."}
           </p>
         </div>
       `,
-      confirmText: 'Confirm & Load',
+      confirmText: isEditing ? 'Update & Print' : 'Confirm & Load',
       confirmColor: 'blue',
       onConfirm: async () => {
         app.showLoading?.();
         try {
-          const res = await window.api.loadCarStock({
-            car_id: carId,
-            date,
-            items
-          });
+          const res = isEditing
+            ? await window.api.updateCarLoadingBatch(this.editingBatch.id, {
+                car_id: carId,
+                date,
+                notes,
+                items
+              })
+            : await window.api.loadCarStock({
+                car_id: carId,
+                date,
+                notes,
+                items
+              });
 
           if (res && res.success) {
+            const wasEditing = isEditing;
+            this.editingBatch = null;
+            this.editingDate = null;
+            this.editingNotes = '';
             this.dispatchItems = {};
-            app.showToast(`Stock loaded! Loading Slip #: ${res.dispatchNo}`, 'success');
+            app.showToast(
+              wasEditing
+                ? `Loading Slip #${res.dispatchNo} updated!`
+                : `Stock loaded! Loading Slip #: ${res.dispatchNo}`,
+              'success'
+            );
             // Generate & preview A5 Loading Sheet
             await this.printLoadingGatePass(res.batchId);
             await this.loadData();
-            this.switchTab('cars');
+            this.switchTab(wasEditing ? 'history' : 'cars');
           } else {
-            app.showAlert({ title: 'Loading Error', message: res.error || 'Failed to load cartons.' });
+            app.showAlert({ title: 'Loading Error', message: res?.error || 'Failed to save loading slip.' });
           }
         } finally {
           app.hideLoading?.();
         }
       }
     });
-  },
-
-  openEditLoadingModal(batchId) {
-    const batch = (this.dispatches || []).find(d => d.id === batchId);
-    if (!batch) return;
-    const modalEl = document.getElementById('car-modal-container');
-    if (!modalEl) return;
-    const dVal = (batch.date || '').split('T')[0] || new Date().toISOString().split('T')[0];
-
-    modalEl.innerHTML = `
-      <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[1200] p-4 animate-in fade-in duration-150" onclick="if(event.target===this) CarLoading.closeModal()">
-        <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden">
-          <div class="px-6 py-4 bg-slate-50/90 border-b border-slate-200/80 flex justify-between items-center shrink-0">
-            <div class="flex items-center gap-3">
-              <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 border border-amber-200/80 flex items-center justify-center font-black shadow-2xs shrink-0">
-                <i data-lucide="edit-3" class="w-4.5 h-4.5"></i>
-              </div>
-              <div>
-                <h3 class="text-base font-black text-slate-900 tracking-tight leading-snug">Edit Loading Record (${batch.dispatch_no})</h3>
-                <p class="text-[11px] font-semibold text-slate-400 leading-none mt-0.5">Stage 4 • Update dispatch details</p>
-              </div>
-            </div>
-            <button type="button" onclick="CarLoading.closeModal()" class="modal-close-btn" title="Close (Esc)">
-              <i data-lucide="x" class="w-4 h-4 stroke-[2.5]"></i>
-            </button>
-          </div>
-          <form onsubmit="CarLoading.saveEditedLoading(event, ${batch.id})" class="p-5 space-y-4">
-            <div>
-              <label class="block text-xs font-black uppercase text-slate-500 mb-1">Vehicle &amp; Total Cartons</label>
-              <input type="text" value="${batch.car_number} (${batch.total_cartons} ctns) — Driver: ${batch.driver_name}" disabled class="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-bold text-slate-600 outline-none">
-            </div>
-            <div>
-              <label class="block text-xs font-black uppercase text-slate-500 mb-1">Loading Date *</label>
-              <input type="date" id="edit-loading-date" value="${dVal}" required class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-amber-500">
-            </div>
-            <div>
-              <label class="block text-xs font-black uppercase text-slate-500 mb-1">Gatepass Remarks / Notes</label>
-              <textarea id="edit-loading-notes" rows="3" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:border-amber-500">${batch.notes || ''}</textarea>
-            </div>
-            <div class="flex justify-end gap-2 pt-2">
-              <button type="button" onclick="CarLoading.closeModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer">Cancel</button>
-              <button type="submit" class="px-5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-black cursor-pointer shadow-md">Save Changes</button>
-            </div>
-          </form>
-        </div>
-      </div>
-    `;
-    if (window.lucide) lucide.createIcons({ root: modalEl });
-  },
-
-  async saveEditedLoading(e, batchId) {
-    e.preventDefault();
-    const date = document.getElementById('edit-loading-date')?.value;
-    const notes = document.getElementById('edit-loading-notes')?.value;
-    try {
-      app.showLoading?.();
-      const res = await window.api.updateCarLoadingBatch(batchId, { date, notes });
-      app.hideLoading?.();
-      if (res && res.error) {
-        app.showAlert({ title: 'Error', message: res.error });
-        return;
-      }
-      this.closeModal();
-      app.showToast('Loading record updated successfully', 'success');
-      await this.loadData();
-      this.renderUI();
-    } catch (err) {
-      app.hideLoading?.();
-      app.showAlert({ title: 'Error', message: err.message });
-    }
   },
 
   renderHistoryView() {
@@ -1412,8 +1523,8 @@ window.CarLoading = {
       return `
         <div class="p-12 text-center text-slate-400 flex flex-col items-center justify-center flex-1">
           <i data-lucide="history" class="w-12 h-12 mb-3 text-slate-300"></i>
-          <h4 class="text-sm font-black text-slate-600">${this.searchQuery ? 'No matching loading records found' : 'No loading records logged yet'}</h4>
-          <p class="text-xs text-slate-400 mt-1">${this.searchQuery ? `No records matched "${this.searchQuery}"` : 'Car loading operations will be recorded here.'}</p>
+          <h4 class="text-sm font-black text-slate-600">${this.searchQuery ? 'No matching loading records found' : 'No completed loading slips yet'}</h4>
+          <p class="text-xs text-slate-400 mt-1">${this.searchQuery ? `No records matched "${this.searchQuery}"` : 'Create a Pre-Loading Slip and click Load Now, or use Load Car.'}</p>
           ${this.searchQuery ? `<button onclick="CarLoading.clearSearch()" class="text-xs text-blue-600 font-bold mt-2 underline cursor-pointer">Clear Search</button>` : ''}
         </div>
       `;
@@ -1426,42 +1537,42 @@ window.CarLoading = {
 
     return `
       <div class="overflow-x-auto flex-1">
-        <table class="w-full text-left text-xs">
-          <thead>
-            <tr class="bg-slate-50/80 border-b border-slate-200/80 text-[10px] font-black uppercase text-slate-500 tracking-wider">
-              <th class="py-2 px-2 text-center w-10 border-r border-slate-200 text-slate-400 font-black">#</th>
-              <th onclick="CarLoading.toggleSort('dispatch_no')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+        <table class="w-full text-left text-xs border-collapse">
+          <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+            <tr class="bg-amber-100 border-b-2 border-amber-300">
+              <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+              <th onclick="CarLoading.toggleSort('dispatch_no')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Loading Slip #</span>
                   ${this.getSortIcon('dispatch_no')}
                 </div>
               </th>
-              <th onclick="CarLoading.toggleSort('date')" class="py-2 px-3 border-r border-slate-200 whitespace-nowrap min-w-[95px] cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CarLoading.toggleSort('date')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 whitespace-nowrap min-w-[95px] cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Date</span>
                   ${this.getSortIcon('date')}
                 </div>
               </th>
-              <th onclick="CarLoading.toggleSort('car_number')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CarLoading.toggleSort('car_number')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Vehicle</span>
                   ${this.getSortIcon('car_number')}
                 </div>
               </th>
-              <th onclick="CarLoading.toggleSort('driver_name')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CarLoading.toggleSort('driver_name')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Driver</span>
                   ${this.getSortIcon('driver_name')}
                 </div>
               </th>
-              <th onclick="CarLoading.toggleSort('total_cartons')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CarLoading.toggleSort('total_cartons')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Loaded</span>
                   ${this.getSortIcon('total_cartons')}
                 </div>
               </th>
-              <th class="py-2 px-3 border-r border-slate-200">Notes</th>
-              <th class="py-2 px-3 text-center">Actions</th>
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Notes</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-center text-amber-950 font-black">Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100 font-semibold text-slate-700">
@@ -1473,10 +1584,29 @@ window.CarLoading = {
                 <td class="py-1.5 px-3 font-black text-slate-900 text-xs border-r border-slate-200">${d.car_number}</td>
                 <td class="py-1.5 px-3 font-bold text-slate-700 text-xs border-r border-slate-200">${d.driver_name}</td>
                 <td class="py-1.5 px-3 text-right font-black text-blue-700 text-xs tabular-nums border-r border-slate-200">
-                  ${(d.total_shopers > 0 && d.total_ctns > 0)
-                    ? `${d.total_ctns} ctns, ${d.total_shopers} shopers`
-                    : (d.total_shopers > 0 ? `${d.total_shopers} shopers` : `${d.total_ctns || d.total_cartons} ctns`)
-                  }
+                  ${(() => {
+                    let ctnCount = Number(d.total_ctns) || 0;
+                    let shpCount = Number(d.total_shopers) || 0;
+                    if (ctnCount === 0 && shpCount === 0 && !(Number(d.total_cartons) || 0)) {
+                      try {
+                        const rawChg = d.edit_changes_json || localStorage.getItem(`car_loading_edit_changes_${d.id}`);
+                        if (rawChg) {
+                          const chgs = JSON.parse(rawChg);
+                          if (Array.isArray(chgs)) {
+                            chgs.forEach(it => {
+                              const qty = Number(it.new_qty) || 0;
+                              const isShp = (it.package_type || '').toLowerCase() === 'shoper' || (it.carton_name && it.carton_name.toLowerCase().includes('shoper'));
+                              if (isShp) shpCount += qty;
+                              else ctnCount += qty;
+                            });
+                          }
+                        }
+                      } catch (e) {}
+                    }
+                    if (shpCount > 0 && ctnCount > 0) return `${ctnCount} ctns, ${shpCount} shopers`;
+                    if (shpCount > 0) return `${shpCount} shopers`;
+                    return `${ctnCount || d.total_cartons || 0} ctns`;
+                  })()}
                 </td>
                 <td class="py-1.5 px-3 text-slate-400 text-[10px] border-r border-slate-200">${d.notes || ''}</td>
                 <td class="py-1.5 px-3 text-center">
@@ -1550,6 +1680,9 @@ window.CarLoading = {
             app.showToast(`Loading record ${slipNo} deleted and stock reversed!`, 'success');
             await this.loadData();
             this.renderUI();
+      if (document.getElementById('cars-list-search-inp')) {
+        this.openCarsListModal(this.carsListSearchQuery || '');
+      }
           } else {
             app.showAlert({ title: 'Cannot Delete Loading Record', message: res.error || 'Failed to delete loading record.' });
           }
@@ -1563,77 +1696,49 @@ window.CarLoading = {
     });
   },
 
-  openEditLoadingModal(batchId) {
-    const batch = (this.dispatches || []).find(d => d.id === batchId);
-    if (!batch) return;
-    const modalEl = document.getElementById('car-modal-container');
-    if (!modalEl) return;
-    const dVal = (batch.date || '').split('T')[0] || new Date().toISOString().split('T')[0];
-
-    modalEl.innerHTML = `
-      <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[1200] p-4 animate-in fade-in duration-150" onclick="if(event.target===this) CarLoading.closeModal()">
-        <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden">
-          <div class="px-6 py-4 bg-slate-50/90 border-b border-slate-200/80 flex justify-between items-center shrink-0">
-            <div class="flex items-center gap-3">
-              <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 border border-amber-200/80 flex items-center justify-center font-black shadow-2xs shrink-0">
-                <i data-lucide="edit-3" class="w-4.5 h-4.5"></i>
-              </div>
-              <div>
-                <h3 class="text-base font-black text-slate-900 tracking-tight leading-snug">Edit Loading Record (${batch.dispatch_no})</h3>
-                <p class="text-[11px] font-semibold text-slate-400 leading-none mt-0.5">Stage 4 • Update dispatch details</p>
-              </div>
-            </div>
-            <button type="button" onclick="CarLoading.closeModal()" class="modal-close-btn" title="Close (Esc)">
-              <i data-lucide="x" class="w-4 h-4 stroke-[2.5]"></i>
-            </button>
-          </div>
-          <form onsubmit="CarLoading.saveEditedLoading(event, ${batch.id})" class="p-5 space-y-4">
-            <div>
-              <label class="block text-xs font-black uppercase text-slate-500 mb-1">Vehicle &amp; Total Cartons</label>
-              <input type="text" value="${batch.car_number} (${batch.total_cartons} ctns) — Driver: ${batch.driver_name}" disabled class="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-bold text-slate-600 outline-none">
-            </div>
-            <div>
-              <label class="block text-xs font-black uppercase text-slate-500 mb-1">Loading Date *</label>
-              <input type="date" id="edit-loading-date" value="${dVal}" required class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-amber-500">
-            </div>
-            <div>
-              <label class="block text-xs font-black uppercase text-slate-500 mb-1">Gatepass Remarks / Notes</label>
-              <textarea id="edit-loading-notes" rows="3" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:border-amber-500">${batch.notes || ''}</textarea>
-            </div>
-            <div class="flex justify-end gap-2 pt-2">
-              <button type="button" onclick="CarLoading.closeModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer">Cancel</button>
-              <button type="submit" class="px-5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-black cursor-pointer shadow-md">Save Changes</button>
-            </div>
-          </form>
-        </div>
-      </div>
-    `;
-    if (window.lucide) lucide.createIcons({ root: modalEl });
-  },
-
-  async saveEditedLoading(e, batchId) {
-    e.preventDefault();
-    const date = document.getElementById('edit-loading-date')?.value;
-    const notes = document.getElementById('edit-loading-notes')?.value;
+  async openEditLoadingModal(batchId) {
     try {
       app.showLoading?.();
-      const res = await window.api.updateCarLoadingBatch(batchId, { date, notes });
+      const batch = await window.api.getCarLoadingBatch(batchId);
       app.hideLoading?.();
-      if (res && res.error) {
-        app.showAlert({ title: 'Error', message: res.error });
+      if (!batch) {
+        app.showAlert({ title: 'Not Found', message: 'Loading slip record could not be loaded.' });
         return;
       }
-      this.closeModal();
-      app.showToast('Loading record updated successfully', 'success');
-      await this.loadData();
-      this.renderUI();
+
+      this.editingBatch = batch;
+      this.selectedCarId = batch.car_id;
+      this.editingDate = (batch.date || '').split('T')[0] || new Date().toISOString().split('T')[0];
+      this.editingNotes = batch.notes || '';
+      this.dispatchItems = {};
+      (batch.items || []).forEach(it => {
+        if ((Number(it.cartons_loaded) || 0) > 0) {
+          this.dispatchItems[it.carton_id] = Number(it.cartons_loaded);
+        }
+      });
+
+      this.switchTab('dispatch');
     } catch (err) {
       app.hideLoading?.();
-      app.showAlert({ title: 'Error', message: err.message });
+      app.showAlert({ title: 'Error', message: err.message || 'Failed to open loading slip for editing.' });
     }
   },
 
+  cancelEditLoading() {
+    this.editingBatch = null;
+    this.editingDate = null;
+    this.editingNotes = '';
+    this.dispatchItems = {};
+    this.switchTab('history');
+  },
+
   switchTab(tab) {
+    if (tab !== 'dispatch') {
+      this.editingBatch = null;
+      this.editingDate = null;
+      this.editingNotes = '';
+      this.dispatchItems = {};
+    }
     this.activeTab = tab;
     if (tab === 'cars') {
       this.sortField = 'car_number';
@@ -1665,6 +1770,7 @@ window.CarLoading = {
       if (!query) return true;
       return (c.car_number && c.car_number.toLowerCase().includes(query)) ||
              (c.driver_name && c.driver_name.toLowerCase().includes(query)) ||
+             (c.default_shop_name && c.default_shop_name.toLowerCase().includes(query)) ||
              (c.phone && c.phone.toLowerCase().includes(query)) ||
              (c.notes && c.notes.toLowerCase().includes(query));
     });
@@ -1734,6 +1840,7 @@ window.CarLoading = {
                       <th class="py-2.5 px-2 text-center w-10 border-r border-slate-200 text-slate-400 font-black">#</th>
                       <th class="py-2.5 px-3 border-r border-slate-200">Vehicle #</th>
                       <th class="py-2.5 px-3 border-r border-slate-200">Driver</th>
+                      <th class="py-2.5 px-3 border-r border-slate-200">Default Salesman</th>
                       <th class="py-2.5 px-3 border-r border-slate-200">Phone</th>
                       <th class="py-2.5 px-3 text-center border-r border-slate-200">Trips</th>
                       <th class="py-2.5 px-3 text-right w-28">Actions</th>
@@ -1757,6 +1864,11 @@ window.CarLoading = {
                           <div class="font-bold text-slate-800 text-xs flex items-center gap-1.5">
                             <i data-lucide="user" class="w-3.5 h-3.5 text-slate-400"></i> ${c.driver_name || '<span class="text-slate-300">-</span>'}
                           </div>
+                        </td>
+                        <td class="py-2.5 px-3 border-r border-slate-200">
+                          ${c.default_shop_name
+                            ? `<span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold">${c.default_shop_name}</span>`
+                            : '<span class="text-slate-300 text-xs">-</span>'}
                         </td>
                         <td class="py-2.5 px-3 border-r border-slate-200 font-mono text-xs font-bold text-slate-600">
                           ${c.phone ? (window.app && app.formatPhone ? app.formatPhone(c.phone) : c.phone) : '<span class="text-slate-300">-</span>'}
@@ -1868,6 +1980,17 @@ window.CarLoading = {
               <input type="text" id="car-phone" value="${car.phone || ''}" placeholder="0300-1234567"
                      class="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:border-blue-500 font-mono">
             </div>
+            <div>
+              <label class="block text-[11px] font-black uppercase text-slate-500 tracking-wider mb-1">Default Salesman (Optional)</label>
+              <select id="car-default-shop"
+                      class="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:border-blue-500">
+                <option value="">-- No Default Salesman --</option>
+                ${(this.shops || []).map(s => `
+                  <option value="${s.id}" ${Number(car.default_shop_id) === Number(s.id) ? 'selected' : ''}>${s.name}</option>
+                `).join('')}
+              </select>
+              <p class="text-[10px] text-slate-400 font-medium mt-1">Auto-selects this salesman when you choose this car in New Sale (can still be changed).</p>
+            </div>
             <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
               <button type="button" onclick="${returnToCarsList ? 'CarLoading.openCarsListModal()' : 'CarLoading.closeModal()'}" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer">
                 ${returnToCarsList ? 'Back to List' : 'Cancel'}
@@ -1905,6 +2028,7 @@ window.CarLoading = {
       car_number: carNum,
       driver_name: document.getElementById('car-driver').value.trim(),
       phone: document.getElementById('car-phone') ? document.getElementById('car-phone').value.trim() : '',
+      default_shop_id: document.getElementById('car-default-shop')?.value ? Number(document.getElementById('car-default-shop').value) : null,
       area: '',
       notes: document.getElementById('car-notes') ? document.getElementById('car-notes').value.trim() : ''
     };
@@ -2358,12 +2482,34 @@ window.CarLoading = {
     const batch = await window.api.getCarLoadingBatch(batchId);
     if (!batch) return;
 
+    let editChanges = null;
+    try {
+      const rawJson = batch.edit_changes_json || localStorage.getItem(`car_loading_edit_changes_${batchId}`);
+      if (rawJson) {
+        const parsed = JSON.parse(rawJson);
+        if (Array.isArray(parsed) && parsed.length > 0) editChanges = parsed;
+      }
+    } catch (e) {}
+
+    const html = this.buildLoadingGatePassHtml(batch, editChanges);
+    app.showA5Preview(html, `Vehicle Loading Slip - ${batch.dispatch_no} (A5)`);
+  },
+
+  buildLoadingGatePassHtml(batch, editChanges = null) {
     const settings = app.settings || {};
     const company = settings.company_name || 'Delicious Superstar Foods';
-    const totalVal = (batch.items || []).reduce((sum, it) => sum + (it.cartons_loaded * (it.sale_price || 0)), 0);
+    const hasItems = Array.isArray(batch.items) && batch.items.length > 0;
+    const totalVal = hasItems
+      ? batch.items.reduce((sum, it) => sum + ((Number(it.cartons_loaded) || 0) * (Number(it.sale_price) || 0)), 0)
+      : (Array.isArray(editChanges) ? editChanges.reduce((sum, it) => sum + ((Number(it.new_qty) || 0) * (Number(it.sale_price) || 0)), 0) : 0);
 
-    const totalCtns = batch.total_ctns !== undefined ? batch.total_ctns : (batch.items || []).filter(it => (it.package_type || '').toLowerCase() !== 'shoper' && !(it.carton_name && it.carton_name.toLowerCase().includes('shoper'))).reduce((sum, it) => sum + (it.cartons_loaded || 0), 0);
-    const totalShopers = batch.total_shopers !== undefined ? batch.total_shopers : (batch.items || []).filter(it => (it.package_type || '').toLowerCase() === 'shoper' || (it.carton_name && it.carton_name.toLowerCase().includes('shoper'))).reduce((sum, it) => sum + (it.cartons_loaded || 0), 0);
+    let totalCtns = hasItems
+      ? (batch.total_ctns !== undefined ? batch.total_ctns : batch.items.filter(it => (it.package_type || '').toLowerCase() !== 'shoper' && !(it.carton_name && it.carton_name.toLowerCase().includes('shoper'))).reduce((sum, it) => sum + (Number(it.cartons_loaded) || 0), 0))
+      : (Array.isArray(editChanges) ? editChanges.filter(it => (it.package_type || '').toLowerCase() !== 'shoper' && !(it.carton_name && it.carton_name.toLowerCase().includes('shoper'))).reduce((sum, it) => sum + (Number(it.new_qty) || 0), 0) : (batch.total_ctns || 0));
+
+    let totalShopers = hasItems
+      ? (batch.total_shopers !== undefined ? batch.total_shopers : batch.items.filter(it => (it.package_type || '').toLowerCase() === 'shoper' || (it.carton_name && it.carton_name.toLowerCase().includes('shoper'))).reduce((sum, it) => sum + (Number(it.cartons_loaded) || 0), 0))
+      : (Array.isArray(editChanges) ? editChanges.filter(it => (it.package_type || '').toLowerCase() === 'shoper' || (it.carton_name && it.carton_name.toLowerCase().includes('shoper'))).reduce((sum, it) => sum + (Number(it.new_qty) || 0), 0) : (batch.total_shopers || 0));
 
     let totalLoadedSummary = '';
     if (totalCtns > 0 && totalShopers > 0) {
@@ -2374,7 +2520,7 @@ window.CarLoading = {
       totalLoadedSummary = `TOTAL CARTONS LOADED: ${totalCtns || batch.total_cartons || 0}`;
     }
 
-    const html = `
+    return `
       <div class="receipt-a5" style="width: 100%; max-width: 148mm; margin: 0 auto; padding: 6px 10px 0 10px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #000; box-sizing: border-box; line-height: 1.4;">
         <div style="text-align: center; border-bottom: 2px solid #000; padding-bottom: 6px; margin-bottom: 8px;">
           <h1 style="font-size: 17px; font-weight: 800; text-transform: uppercase; margin: 0; color: #000; letter-spacing: 0.5px;">${company}</h1>
@@ -2383,7 +2529,7 @@ window.CarLoading = {
 
         <div style="text-align: center; margin: 4px 0 8px 0;">
           <span style="display: inline-block; padding: 3px 14px; background: #fff; border: 1.5px solid #000; border-radius: 9999px; font-size: 10.5px; font-weight: 800; color: #000; letter-spacing: 0.8px; text-transform: uppercase;">
-            VEHICLE LOADING SLIP
+            ${editChanges ? (batch._isPreLoadPreview ? 'VEHICLE LOADING SLIP' : 'VEHICLE LOADING SLIP (EDITED)') : 'VEHICLE LOADING SLIP'}
           </span>
         </div>
 
@@ -2400,16 +2546,47 @@ window.CarLoading = {
         <table class="a5-table" style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 8.5px; margin-top: 4px; margin-bottom: 8px; background: #fff;">
           <thead>
             <tr style="background: #fff; border-bottom: 1.5px solid #000;">
-              <th style="border: 1px solid #000; padding: 5px 4px; text-align: left; width: 20px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">#</th>
-              <th style="border: 1px solid #000; padding: 5px 6px; text-align: left; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Item Description</th>
-              <th style="border: 1px solid #000; padding: 5px 5px; text-align: center; width: 55px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Packing</th>
-              <th style="border: 1px solid #000; padding: 5px 5px; text-align: right; width: 65px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Loaded</th>
-              <th style="border: 1px solid #000; padding: 5px 5px; text-align: right; width: 65px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Rate</th>
-              <th style="border: 1px solid #000; padding: 5px 6px; text-align: right; width: 75px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Total</th>
+              <th style="border: 1px solid #000; padding: 5px 4px; text-align: left; width: 18px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">#</th>
+              <th style="border: 1px solid #000; padding: 5px 5px; text-align: left; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Item Description</th>
+              <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 46px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Packing</th>
+              ${editChanges ? `
+                <th style="border: 1px solid #000; padding: 5px 4px; text-align: right; width: 46px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">${batch._isPreLoadPreview ? 'Plan' : 'Prev'}</th>
+                <th style="border: 1px solid #000; padding: 5px 4px; text-align: right; width: 58px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Change</th>
+                <th style="border: 1px solid #000; padding: 5px 4px; text-align: right; width: 48px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">${batch._isPreLoadPreview ? 'Loaded' : 'Total'}</th>
+              ` : `
+                <th style="border: 1px solid #000; padding: 5px 5px; text-align: right; width: 65px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Loaded</th>
+              `}
+              <th style="border: 1px solid #000; padding: 5px 4px; text-align: right; width: 48px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Rate</th>
+              <th style="border: 1px solid #000; padding: 5px 5px; text-align: right; width: 58px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">${editChanges ? 'Amount' : 'Total'}</th>
             </tr>
           </thead>
           <tbody>
-            ${(batch.items || []).map((it, idx) => {
+            ${editChanges ? editChanges.map((it, idx) => {
+              const isShoper = (it.package_type || '').toLowerCase() === 'shoper' || (it.carton_name && it.carton_name.toLowerCase().includes('shoper'));
+              const unitAbbr = isShoper ? 'shopers' : 'ctns';
+              const packSpec = isShoper ? `${it.pieces_per_carton} pcs/shoper` : `${it.pieces_per_carton} pcs`;
+              const delta = Number(it.delta) || 0;
+              let changeText = '0';
+              if (delta > 0) {
+                changeText = it.prev_qty === 0 ? `+${delta} ${unitAbbr} (New)` : `+${delta} ${unitAbbr}`;
+              } else if (delta < 0) {
+                changeText = it.new_qty === 0 ? `${delta} ${unitAbbr} (Removed)` : `${delta} ${unitAbbr}`;
+              }
+              return `
+              <tr>
+                <td style="border: 1px solid #000; padding: 4px 4px; font-size: 8px; color: #000;">${idx + 1}</td>
+                <td style="border: 1px solid #000; padding: 4px 6px; font-size: 8.5px; font-weight: 700; color: #000;">
+                  ${it.carton_name} ${isShoper ? '<span style="font-size: 7.5px; border: 1px solid #000; padding: 0.5px 3px; border-radius: 3px; font-weight: 800; margin-left: 3px;">SHOPER</span>' : ''}
+                </td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 8px; color: #000;">${packSpec}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: right; font-size: 8px; color: #000;">${it.prev_qty || 0} ${unitAbbr}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: right; font-weight: 800; font-size: 8px; color: #000;">${changeText}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: right; font-weight: 800; font-size: 8.5px; color: #000;">${it.new_qty} ${unitAbbr}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: right; font-size: 8.5px; color: #000;">Rs. ${it.sale_price}</td>
+                <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-weight: 800; font-size: 8.5px; color: #000;">Rs. ${Math.round(it.new_qty * (it.sale_price || 0)).toLocaleString()}</td>
+              </tr>
+              `;
+            }).join('') : (batch.items || []).map((it, idx) => {
               const isShoper = (it.package_type || '').toLowerCase() === 'shoper' || (it.carton_name && it.carton_name.toLowerCase().includes('shoper'));
               const unitAbbr = isShoper ? 'shopers' : 'ctns';
               const packSpec = isShoper ? `${it.pieces_per_carton} pcs/shoper` : `${it.pieces_per_carton} pcs`;
@@ -2444,7 +2621,815 @@ window.CarLoading = {
         </div>
       </div>
     `;
+  },
 
-    app.showA5Preview(html, `Vehicle Loading Slip - ${batch.dispatch_no} (A5)`);
+  renderPreLoadingSlipsView() {
+    let list = this.getPreLoadingSlips();
+    if (this.searchQuery) {
+      const q = this.searchQuery.toLowerCase();
+      list = list.filter(slip => {
+        const car = (this.cars || []).find(c => Number(c.id) === Number(slip.car_id));
+        return (slip.slip_no || '').toLowerCase().includes(q) ||
+               (car && (car.car_number || '').toLowerCase().includes(q)) ||
+               (car && (car.driver_name || '').toLowerCase().includes(q)) ||
+               (slip.notes || '').toLowerCase().includes(q);
+      });
+    }
+
+    if (list.length === 0) {
+      return `
+        <div class="p-12 text-center text-slate-400 flex flex-col items-center justify-center flex-1">
+          <i data-lucide="clipboard-list" class="w-12 h-12 mb-3 text-slate-300"></i>
+          <h4 class="text-sm font-black text-slate-600">${this.searchQuery ? 'No matching pre-loading slips found' : 'No pre-loading slips yet'}</h4>
+          <p class="text-xs text-slate-400 mt-1">${this.searchQuery ? `No records matched "${this.searchQuery}"` : 'Click "New Loading Slips" above to create a planned loading list.'}</p>
+          ${this.searchQuery
+            ? `<button onclick="CarLoading.clearSearch()" class="text-xs text-blue-600 font-bold mt-2 underline cursor-pointer">Clear Search</button>`
+            : `<button onclick="CarLoading.openNewLoadingSlipModal()" class="mt-3 px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-black cursor-pointer shadow-xs">+ New Loading Slips</button>`}
+        </div>
+      `;
+    }
+
+    let totalPlannedUnits = 0;
+    let totalPlannedCtns = 0;
+    let totalPlannedShopers = 0;
+    list.forEach(slip => {
+      (slip.items || []).forEach(it => {
+        const qty = Number(it.planned_qty) || 0;
+        const c = (this.cartons || []).find(x => Number(x.id) === Number(it.carton_id));
+        const isShp = (c?.package_type || '').toLowerCase() === 'shoper';
+        totalPlannedUnits += qty;
+        if (isShp) totalPlannedShopers += qty;
+        else totalPlannedCtns += qty;
+      });
+    });
+
+    return `
+      <div class="overflow-x-auto flex-1">
+        <table class="w-full text-left text-xs border-collapse">
+          <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+            <tr class="bg-amber-100 border-b-2 border-amber-300">
+              <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Pre-Slip #</th>
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black whitespace-nowrap">Date</th>
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Vehicle</th>
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Driver</th>
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Planned Items</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Planned Qty</th>
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Notes</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-center text-amber-950 font-black">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 font-semibold text-slate-700">
+            ${list.map((slip, idx) => {
+              const car = (this.cars || []).find(c => Number(c.id) === Number(slip.car_id));
+              let slipCtns = 0;
+              let slipShopers = 0;
+              const itemsText = (slip.items || []).map(it => {
+                const qty = Number(it.planned_qty) || 0;
+                const c = (this.cartons || []).find(x => Number(x.id) === Number(it.carton_id));
+                const isShp = (c?.package_type || '').toLowerCase() === 'shoper';
+                if (isShp) slipShopers += qty;
+                else slipCtns += qty;
+                return `${c ? c.carton_name : 'Item'} (${qty})`;
+              }).join(', ');
+              const qtyLabel = (slipShopers > 0 && slipCtns > 0)
+                ? `${slipCtns} ctns, ${slipShopers} shopers`
+                : (slipShopers > 0 ? `${slipShopers} shopers` : `${slipCtns} ctns`);
+
+              return `
+                <tr class="hover:bg-amber-50/40 transition-colors">
+                  <td class="py-1.5 px-2 text-center text-slate-400 font-bold border-r border-slate-200 text-xs">${idx + 1}</td>
+                  <td class="py-1.5 px-3 font-mono font-bold text-amber-800 text-xs border-r border-slate-200 whitespace-nowrap">${slip.slip_no}</td>
+                  <td class="py-1.5 px-3 font-mono text-slate-600 text-[11px] border-r border-slate-200 whitespace-nowrap">${app.formatDateOnly ? app.formatDateOnly(slip.date) : slip.date}</td>
+                  <td class="py-1.5 px-3 font-black text-slate-900 text-xs border-r border-slate-200">${car ? car.car_number : 'Vehicle'}</td>
+                  <td class="py-1.5 px-3 font-bold text-slate-700 text-xs border-r border-slate-200">${car ? (car.driver_name || '-') : '-'}</td>
+                  <td class="py-1.5 px-3 text-slate-700 text-[11px] border-r border-slate-200 max-w-xs truncate" title="${itemsText.replace(/"/g, '&quot;')}">${itemsText || '-'}</td>
+                  <td class="py-1.5 px-3 text-right font-black text-blue-700 text-xs tabular-nums border-r border-slate-200 whitespace-nowrap">${qtyLabel}</td>
+                  <td class="py-1.5 px-3 text-slate-400 text-[10px] border-r border-slate-200">${slip.notes || ''}</td>
+                  <td class="py-1.5 px-3 text-center whitespace-nowrap">
+                    <div class="flex items-center justify-center gap-1.5">
+                      <button type="button" onclick="CarLoading.startLoadNowFromPreSlip('${slip.id}')"
+                              class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer shadow-2xs active:scale-95"
+                              title="Start Scanning & Load Car">
+                        <i data-lucide="scan-barcode" class="w-3.5 h-3.5"></i> Load Now
+                      </button>
+                      <button type="button" onclick="CarLoading.printPreLoadingSlip('${slip.id}')"
+                              class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs"
+                              title="Print Pre-Loading Slip (A5)">
+                        <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                      </button>
+                      <button type="button" onclick="CarLoading.openNewLoadingSlipModal('${slip.id}')"
+                              class="w-7 h-7 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs"
+                              title="Edit Pre-Loading Slip">
+                        <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                      </button>
+                      <button type="button" onclick="CarLoading.deletePreLoadingSlip('${slip.id}')"
+                              class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/70 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs"
+                              title="Delete Pre-Loading Slip">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+          <tfoot class="bg-slate-100/95 border-t-2 border-slate-300 font-black text-xs text-slate-900 sticky bottom-0 z-10 shadow-sm">
+            <tr class="bg-slate-100 border-t-2 border-slate-300">
+              <td class="py-2.5 px-3 border-r border-slate-300 text-left" colspan="6">
+                <div class="flex items-center gap-1.5 font-black text-slate-900 text-xs uppercase tracking-wider">
+                  <span class="text-amber-700 font-black">TOTAL:</span>
+                  <span>${list.length} ${list.length === 1 ? 'PRE-LOADING SLIP' : 'PRE-LOADING SLIPS'}</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-3 border-r border-slate-300 text-right font-black text-blue-800 text-xs tabular-nums">
+                ${totalPlannedUnits.toLocaleString()} units <span class="text-slate-500 font-bold text-[10px]">(${totalPlannedCtns} ctns, ${totalPlannedShopers} shopers)</span>
+              </td>
+              <td class="py-2.5 px-3 border-r border-slate-300 text-center text-slate-400 font-bold">-</td>
+              <td class="py-2.5 px-3"></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    `;
+  },
+
+  printPreLoadingSlip(slipId) {
+    const slip = this.getPreLoadingSlips().find(s => String(s.id) === String(slipId));
+    if (!slip) return;
+    const car = (this.cars || []).find(c => Number(c.id) === Number(slip.car_id));
+    const preBatch = {
+      dispatch_no: `${slip.slip_no} (PRE-LOADING)`,
+      date: slip.date,
+      created_at: slip.created_at || new Date().toISOString(),
+      car_number: car ? car.car_number : 'Vehicle',
+      driver_name: car ? (car.driver_name || '') : '',
+      phone: car ? (car.phone || '') : '',
+      notes: slip.notes || '',
+      items: (slip.items || []).map(it => {
+        const c = (this.cartons || []).find(x => Number(x.id) === Number(it.carton_id));
+        return {
+          carton_id: it.carton_id,
+          carton_name: c ? c.carton_name : 'Item',
+          package_type: c ? (c.package_type || 'carton') : 'carton',
+          pieces_per_carton: c ? (c.pieces_per_carton || 1) : 1,
+          cartons_loaded: Number(it.planned_qty) || 0,
+          sale_price: Number(c?.carton_sale_price) || 0
+        };
+      })
+    };
+    app.showA5Preview(this.buildLoadingGatePassHtml(preBatch), `Pre-Loading Slip - ${slip.slip_no} (A5)`);
+  },
+
+  // =========================================================================
+  // PRE-LOADING SLIPS & LIVE SCAN VERIFICATION ("Load Now")
+  // =========================================================================
+  getPreLoadingSlips() {
+    try {
+      const list = (window.storage && typeof window.storage.get === 'function')
+        ? window.storage.get('icecream_pre_loading_slips')
+        : JSON.parse(localStorage.getItem('icecream_pre_loading_slips') || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch (e) {
+      return [];
+    }
+  },
+
+  savePreLoadingSlips(list) {
+    try {
+      const clean = Array.isArray(list) ? list : [];
+      if (window.storage && typeof window.storage.set === 'function') {
+        window.storage.set('icecream_pre_loading_slips', clean);
+      } else {
+        const jsonStr = JSON.stringify(clean);
+        localStorage.setItem('icecream_pre_loading_slips', jsonStr);
+        if (window.api && window.api.setKv) {
+          window.api.setKv('icecream_pre_loading_slips', jsonStr);
+        }
+      }
+    } catch (e) {}
+  },
+
+  openNewLoadingSlipModal(slipId = null) {
+    if (!this.cars || this.cars.length === 0) {
+      return app.showAlert({ title: 'No Cars Found', message: 'Please add a delivery car/van first.' });
+    }
+    const existing = slipId ? this.getPreLoadingSlips().find(s => String(s.id) === String(slipId)) : null;
+    const today = new Date().toISOString().split('T')[0];
+    this._preSlipDraft = existing
+      ? JSON.parse(JSON.stringify(existing))
+      : {
+          id: 'pre_' + Date.now(),
+          slip_no: 'PRE-' + String(Date.now()).slice(-6),
+          car_id: this.selectedCarId || this.cars[0].id,
+          date: today,
+          notes: '',
+          items: []
+        };
+    this.renderPreSlipBuilderModal();
+  },
+
+  renderPreSlipBuilderModal() {
+    const modalEl = document.getElementById('car-modal-container');
+    if (!modalEl || !this._preSlipDraft) return;
+    const draft = this._preSlipDraft;
+    const availableCartons = (this.cartons || []).filter(c => (Number(c.factory_carton_stock) || 0) > 0);
+    const totalPlanned = (draft.items || []).reduce((s, it) => s + (Number(it.planned_qty) || 0), 0);
+
+    modalEl.innerHTML = `
+      <div id="pre-slip-create-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[1250] p-4" onclick="if(event.target===this) CarLoading.closeModal()">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-3xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[90vh]">
+          <div class="px-6 py-4 bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 flex justify-between items-center shrink-0">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-xl bg-slate-950/10 flex items-center justify-center font-black shrink-0">
+                <i data-lucide="clipboard-list" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <h3 class="text-base font-black tracking-tight leading-snug">Pre-Loading Slip (${draft.slip_no})</h3>
+                <p class="text-[11px] font-bold text-slate-900/75 leading-none mt-0.5">Select stock items to be loaded, then click Load Now to scan &amp; verify</p>
+              </div>
+            </div>
+            <button type="button" onclick="CarLoading.closeModal()" class="w-8 h-8 rounded-lg bg-slate-950/10 hover:bg-slate-950/20 flex items-center justify-center cursor-pointer">
+              <i data-lucide="x" class="w-4 h-4 stroke-[2.5]"></i>
+            </button>
+          </div>
+
+          <div class="p-5 space-y-4 overflow-y-auto custom-scrollbar flex-1">
+            <!-- Car, Date, Notes -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[10.5px] font-black uppercase text-slate-500 tracking-wider mb-1">Vehicle / Car *</label>
+                <select id="pre-slip-car" onchange="CarLoading._preSlipDraft.car_id = Number(this.value)"
+                        class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-black text-slate-900 outline-none focus:bg-white focus:border-amber-500">
+                  ${this.cars.map(c => `<option value="${c.id}" ${Number(draft.car_id) === Number(c.id) ? 'selected' : ''}>${c.car_number} (${c.driver_name || 'N/A'})</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10.5px] font-black uppercase text-slate-500 tracking-wider mb-1">Loading Date *</label>
+                <input type="date" id="pre-slip-date" value="${draft.date}" onchange="CarLoading._preSlipDraft.date = this.value"
+                       class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-900 outline-none focus:bg-white focus:border-amber-500">
+              </div>
+              <div>
+                <label class="block text-[10.5px] font-black uppercase text-slate-500 tracking-wider mb-1">Notes (Optional)</label>
+                <input type="text" id="pre-slip-notes" value="${(draft.notes || '').replace(/"/g, '&quot;')}" oninput="CarLoading._preSlipDraft.notes = this.value" placeholder="Remarks..."
+                       class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:border-amber-500">
+              </div>
+            </div>
+
+            <!-- Filter Stock Items Bar -->
+            <div class="flex items-center gap-2 p-2 bg-slate-50 border border-slate-200 rounded-xl">
+              <div class="relative flex-1">
+                <i data-lucide="search" class="w-4 h-4 text-amber-600 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input type="text" id="pre-slip-search" autocomplete="off" placeholder="Filter stock items by name..."
+                       oninput="CarLoading.filterPreSlipTable(this.value)"
+                       class="w-full pl-9 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-900 outline-none focus:border-amber-500">
+              </div>
+              <span class="text-[11px] font-bold text-slate-500 px-2 shrink-0">Adjust quantities below (0 = not included)</span>
+            </div>
+
+            <!-- All Available Stock Items Table -->
+            <div class="border border-slate-200 rounded-xl overflow-hidden">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead class="bg-slate-100 text-[10px] font-black uppercase text-slate-600 border-b border-slate-200 sticky top-0 z-10">
+                  <tr>
+                    <th class="py-2 px-2.5 w-10 text-center border-r border-slate-200">#</th>
+                    <th class="py-2 px-2.5 border-r border-slate-200">Stock Item</th>
+                    <th class="py-2 px-2.5 text-right border-r border-slate-200">Warehouse Stock</th>
+                    <th class="py-2 px-2.5 text-center border-r border-slate-200 w-40">Qty to Load</th>
+                  </tr>
+                </thead>
+                <tbody id="pre-slip-items-tbody" class="divide-y divide-slate-100 font-semibold text-slate-700 bg-white">
+                  ${availableCartons.length === 0 ? `
+                    <tr><td colspan="4" class="py-8 text-center text-slate-400 text-xs">No warehouse stock available to load.</td></tr>
+                  ` : availableCartons.map((c, idx) => {
+                    const existing = (draft.items || []).find(it => Number(it.carton_id) === Number(c.id));
+                    const qty = existing ? (Number(existing.planned_qty) || 0) : 0;
+                    const stock = Number(c.factory_carton_stock) || 0;
+                    const isShoper = (c.package_type || '').toLowerCase() === 'shoper';
+                    const unit = isShoper ? 'shopers' : 'ctns';
+                    return `
+                      <tr data-pre-name="${(c.carton_name || '').toLowerCase().replace(/"/g, '&quot;')}" class="${qty > 0 ? 'bg-amber-50/70' : 'hover:bg-slate-50'}">
+                        <td class="py-1 px-2.5 text-center text-slate-400 border-r border-slate-200 text-[11px]">${idx + 1}</td>
+                        <td class="py-1 px-2.5 border-r border-slate-200 font-black text-slate-900 text-xs">
+                          ${c.carton_name}
+                          <span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${isShoper ? 'bg-sky-100 text-sky-800' : 'bg-purple-100 text-purple-800'}">${isShoper ? 'SHOPER' : 'CARTON'}</span>
+                        </td>
+                        <td class="py-1 px-2.5 text-right font-mono text-purple-700 font-bold border-r border-slate-200 text-[11px]">${stock} ${unit}</td>
+                        <td class="py-1 px-2.5 border-r border-slate-200">
+                          <div class="flex items-center justify-center gap-1">
+                            <button type="button" onclick="CarLoading.adjustPreSlipItemQty(${c.id}, -1)" class="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 font-black text-slate-700 cursor-pointer text-xs">-</button>
+                            <input type="number" min="0" max="${stock}" value="${qty || ''}" placeholder="0" id="pre-qty-inp-${c.id}"
+                                   onchange="CarLoading.setPreSlipItemQtyDirect(${c.id}, this.value)"
+                                   class="w-14 text-center py-0.5 text-xs border border-slate-300 rounded-md font-black text-slate-900 outline-none focus:border-amber-500">
+                            <button type="button" onclick="CarLoading.adjustPreSlipItemQty(${c.id}, 1)" class="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 font-black text-slate-700 cursor-pointer text-xs">+</button>
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div class="text-xs font-black text-slate-700">
+              Total Planned: <span id="pre-slip-total-planned" class="text-amber-700">${draft.items.length} items (${totalPlanned} units)</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="CarLoading.closeModal()" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold cursor-pointer">Cancel</button>
+              <button type="button" onclick="CarLoading.saveCurrentPreSlip(false)" class="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-black cursor-pointer shadow-sm">
+                Save Pre-Loading Slip
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    if (window.lucide) lucide.createIcons({ root: modalEl });
+  },
+
+  filterPreSlipTable(query = '') {
+    const q = (query || '').trim().toLowerCase();
+    document.querySelectorAll('#pre-slip-items-tbody tr[data-pre-name]').forEach(row => {
+      const name = row.getAttribute('data-pre-name') || '';
+      row.classList.toggle('hidden', Boolean(q && !name.includes(q)));
+    });
+  },
+
+  adjustPreSlipItemQty(cartonId, delta) {
+    if (!this._preSlipDraft) return;
+    const existing = this._preSlipDraft.items.find(it => Number(it.carton_id) === Number(cartonId));
+    const cur = existing ? (Number(existing.planned_qty) || 0) : 0;
+    this.setPreSlipItemQtyDirect(cartonId, cur + delta);
+  },
+
+  setPreSlipItemQtyDirect(cartonId, val) {
+    if (!this._preSlipDraft) return;
+    const c = (this.cartons || []).find(x => Number(x.id) === Number(cartonId));
+    const stock = Number(c?.factory_carton_stock) || 0;
+    const qty = Math.max(0, Math.min(stock, Number(val) || 0));
+
+    const idx = this._preSlipDraft.items.findIndex(it => Number(it.carton_id) === Number(cartonId));
+    if (qty > 0) {
+      if (idx >= 0) this._preSlipDraft.items[idx].planned_qty = qty;
+      else this._preSlipDraft.items.push({ carton_id: Number(cartonId), planned_qty: qty });
+    } else if (idx >= 0) {
+      this._preSlipDraft.items.splice(idx, 1);
+    }
+
+    const inp = document.getElementById(`pre-qty-inp-${cartonId}`);
+    if (inp) {
+      inp.value = qty || '';
+      const row = inp.closest('tr');
+      if (row) {
+        row.classList.toggle('bg-amber-50/70', qty > 0);
+      }
+    }
+    const totalEl = document.getElementById('pre-slip-total-planned');
+    if (totalEl) {
+      const totalPlanned = this._preSlipDraft.items.reduce((s, it) => s + (Number(it.planned_qty) || 0), 0);
+      totalEl.textContent = `${this._preSlipDraft.items.length} items (${totalPlanned} units)`;
+    }
+  },
+
+  selectFirstPreSlipMatch() {
+    if (this._preSlipSearchMatches && this._preSlipSearchMatches.length > 0) {
+      this.addItemToPreSlip(this._preSlipSearchMatches[0].id);
+    }
+  },
+
+  addItemToPreSlip(cartonId) {
+    if (!this._preSlipDraft) return;
+    const c = (this.cartons || []).find(x => Number(x.id) === Number(cartonId));
+    if (!c) return;
+    const stock = Number(c.factory_carton_stock) || 0;
+    if (stock <= 0) {
+      app.showToast(`${c.carton_name} is out of warehouse stock.`, 'warning');
+      return;
+    }
+    const existing = this._preSlipDraft.items.find(it => Number(it.carton_id) === Number(cartonId));
+    if (existing) {
+      if (existing.planned_qty < stock) existing.planned_qty += 1;
+      else app.showToast(`Max warehouse stock (${stock}) reached for ${c.carton_name}.`, 'warning');
+    } else {
+      this._preSlipDraft.items.push({ carton_id: Number(cartonId), planned_qty: 1 });
+    }
+    this.renderPreSlipBuilderModal();
+  },
+
+  updatePreSlipItemQty(cartonId, delta) {
+    if (!this._preSlipDraft) return;
+    const item = this._preSlipDraft.items.find(it => Number(it.carton_id) === Number(cartonId));
+    if (!item) return;
+    const c = (this.cartons || []).find(x => Number(x.id) === Number(cartonId));
+    const stock = Number(c?.factory_carton_stock) || 0;
+    item.planned_qty = Math.max(1, Math.min(stock, (Number(item.planned_qty) || 1) + delta));
+    this.renderPreSlipBuilderModal();
+  },
+
+  setPreSlipItemQty(cartonId, val) {
+    if (!this._preSlipDraft) return;
+    const item = this._preSlipDraft.items.find(it => Number(it.carton_id) === Number(cartonId));
+    if (!item) return;
+    const c = (this.cartons || []).find(x => Number(x.id) === Number(cartonId));
+    const stock = Number(c?.factory_carton_stock) || 0;
+    item.planned_qty = Math.max(1, Math.min(stock, Number(val) || 1));
+    this.renderPreSlipBuilderModal();
+  },
+
+  removePreSlipItem(cartonId) {
+    if (!this._preSlipDraft) return;
+    this._preSlipDraft.items = this._preSlipDraft.items.filter(it => Number(it.carton_id) !== Number(cartonId));
+    this.renderPreSlipBuilderModal();
+  },
+
+  saveCurrentPreSlip(startLoadNow = false) {
+    const draft = this._preSlipDraft;
+    if (!draft) return;
+    if (!draft.items || draft.items.length === 0) {
+      app.showAlert({ title: 'No Items Added', message: 'Please add at least one stock item to the pre-loading slip.' });
+      return;
+    }
+
+    const commitSave = () => {
+      const list = this.getPreLoadingSlips();
+      const idx = list.findIndex(s => String(s.id) === String(draft.id));
+      if (idx >= 0) list[idx] = draft;
+      else list.unshift(draft);
+      this.savePreLoadingSlips(list);
+      this._preSlipDraft = null;
+
+      if (startLoadNow) {
+        this.startLoadNowFromPreSlip(draft.id);
+      } else {
+        this.closeModal();
+        app.showToast(`Pre-Loading Slip ${draft.slip_no} saved! Click "Load Now" when ready to scan.`, 'success');
+        this.switchTab('pre-slips');
+      }
+    };
+
+    if (startLoadNow) {
+      commitSave();
+      return;
+    }
+
+    const car = (this.cars || []).find(c => Number(c.id) === Number(draft.car_id));
+    const preBatch = {
+      dispatch_no: `${draft.slip_no} (PRE-LOADING)`,
+      date: draft.date,
+      created_at: new Date().toISOString(),
+      car_number: car ? car.car_number : 'Vehicle',
+      driver_name: car ? (car.driver_name || '') : '',
+      notes: draft.notes || '',
+      items: draft.items.map(it => {
+        const c = (this.cartons || []).find(x => Number(x.id) === Number(it.carton_id));
+        return {
+          carton_id: it.carton_id,
+          carton_name: c ? c.carton_name : 'Item',
+          package_type: c ? (c.package_type || 'carton') : 'carton',
+          pieces_per_carton: c ? (c.pieces_per_carton || 1) : 1,
+          cartons_loaded: Number(it.planned_qty) || 0,
+          sale_price: Number(c?.carton_sale_price) || 0
+        };
+      })
+    };
+
+    const html = this.buildLoadingGatePassHtml(preBatch);
+    app.showA5Preview(html, `Pre-Loading Slip Preview - ${draft.slip_no}`, {
+      confirmText: 'Confirm & Save Slip',
+      cancelText: 'Back to Edit',
+      onConfirm: commitSave
+    });
+  },
+
+  deletePreLoadingSlip(slipId) {
+    const list = this.getPreLoadingSlips();
+    const slip = list.find(s => String(s.id) === String(slipId));
+    if (!slip) return;
+    app.showConfirm({
+      title: 'Delete Pre-Loading Slip?',
+      message: `Remove pre-loading slip <b>${slip.slip_no}</b>?`,
+      confirmText: 'Delete',
+      confirmColor: 'red',
+      onConfirm: () => {
+        this.savePreLoadingSlips(list.filter(s => String(s.id) !== String(slipId)));
+        this.renderUI();
+      }
+    });
+  },
+
+  startLoadNowFromPreSlip(slipId) {
+    const slip = this.getPreLoadingSlips().find(s => String(s.id) === String(slipId));
+    if (!slip) return;
+    this._activeLoadNow = {
+      slipId: slip.id,
+      slip_no: slip.slip_no,
+      car_id: Number(slip.car_id),
+      date: slip.date || new Date().toISOString().split('T')[0],
+      notes: slip.notes || '',
+      items: (slip.items || []).map(it => {
+        const c = (this.cartons || []).find(x => Number(x.id) === Number(it.carton_id));
+        return {
+          carton_id: Number(it.carton_id),
+          carton_name: c ? c.carton_name : 'Item',
+          package_type: c ? (c.package_type || 'carton') : 'carton',
+          pieces_per_carton: c ? (c.pieces_per_carton || 1) : 1,
+          factory_stock: Number(c?.factory_carton_stock) || 0,
+          planned_qty: Number(it.planned_qty) || 0,
+          loaded_qty: 0
+        };
+      })
+    };
+    this.renderLoadNowScanModal();
+  },
+
+  renderLoadNowScanModal() {
+    const modalEl = document.getElementById('car-modal-container');
+    const session = this._activeLoadNow;
+    if (!modalEl || !session) return;
+
+    const car = (this.cars || []).find(c => Number(c.id) === Number(session.car_id));
+    const fullyLoadedItems = session.items.filter(it => it.planned_qty > 0 && it.loaded_qty >= it.planned_qty).length;
+    const totalPlannedItems = session.items.filter(it => it.planned_qty > 0).length;
+    const totalLoadedUnits = session.items.reduce((s, it) => s + (Number(it.loaded_qty) || 0), 0);
+    const totalPlannedUnits = session.items.reduce((s, it) => s + (Number(it.planned_qty) || 0), 0);
+
+    modalEl.innerHTML = `
+      <div id="pre-load-scan-modal" class="fixed inset-0 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center z-[1300] p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[92vh]">
+          <!-- Header -->
+          <div class="px-6 py-4 bg-gradient-to-r from-emerald-700 to-teal-700 text-white flex justify-between items-center shrink-0">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                <i data-lucide="scan-barcode" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <h3 class="text-base font-black tracking-tight">Load Now — Scan &amp; Verify (${session.slip_no})</h3>
+                <p class="text-xs text-emerald-100 font-semibold">${car ? `${car.car_number} (${car.driver_name || ''})` : 'Vehicle'} • Date: ${session.date}</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="px-3 py-1 rounded-xl bg-white/15 text-xs font-black">
+                ${fullyLoadedItems} / ${totalPlannedItems} Items Ready • ${totalLoadedUnits} / ${totalPlannedUnits} Units
+              </div>
+              <button type="button" onclick="CarLoading.closeLoadNowModal()" class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer">
+                <i data-lucide="x" class="w-4 h-4 stroke-[2.5]"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Scanner Bar -->
+          <div class="p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row items-center gap-3 shrink-0">
+            <div class="relative flex-1 w-full">
+              <i data-lucide="scan-barcode" class="w-4 h-4 text-emerald-600 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input type="text" id="pre-load-barcode-input" autofocus
+                     onkeydown="if(event.key==='Enter'){event.preventDefault(); CarLoading.handlePreLoadScanBarcode(this.value); this.value='';}"
+                     placeholder="Scan carton barcode here to mark items as loaded..."
+                     class="w-full pl-10 pr-4 py-2.5 bg-white border-2 border-emerald-400 rounded-xl text-sm font-black text-slate-900 outline-none focus:ring-2 focus:ring-emerald-200 shadow-xs">
+            </div>
+            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-900 text-xs font-black shrink-0">
+              <span class="w-2 h-2 rounded-full bg-emerald-600 animate-pulse"></span> Scanner Active
+            </span>
+          </div>
+
+          <!-- Items Verification Table -->
+          <div class="flex-1 overflow-y-auto custom-scrollbar p-4">
+            <div class="border border-slate-200 rounded-xl overflow-hidden">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead class="bg-amber-100 text-[10.5px] font-black uppercase text-amber-950 border-b-2 border-amber-300 sticky top-0">
+                  <tr>
+                    <th class="py-2.5 px-3 w-10 text-center border-r border-amber-200">#</th>
+                    <th class="py-2.5 px-3 border-r border-amber-200">Item</th>
+                    <th class="py-2.5 px-3 text-center border-r border-amber-200">Planned</th>
+                    <th class="py-2.5 px-3 text-center border-r border-amber-200 w-44">Scanned / Loaded</th>
+                    <th class="py-2.5 px-3 text-center">Verification Status</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 font-semibold text-slate-700 bg-white">
+                  ${session.items.map((it, idx) => {
+                    const isShoper = (it.package_type || '').toLowerCase() === 'shoper';
+                    const unit = isShoper ? 'shopers' : 'ctns';
+                    const diff = it.loaded_qty - it.planned_qty;
+                    let statusHtml = '';
+                    if (it.planned_qty > 0 && diff === 0) {
+                      statusHtml = `
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-300 font-black text-xs">
+                          <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> ${it.loaded_qty} / ${it.planned_qty} Fully Loaded
+                        </span>
+                      `;
+                    } else if (diff < 0) {
+                      statusHtml = `
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 font-black text-xs">
+                          <i data-lucide="alert-triangle" class="w-3.5 h-3.5 text-amber-600"></i> ${it.loaded_qty} / ${it.planned_qty} (${diff} loaded)
+                        </span>
+                      `;
+                    } else {
+                      statusHtml = `
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-100 text-blue-900 border border-blue-300 font-black text-xs">
+                          <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-blue-700"></i> ${it.loaded_qty} / ${it.planned_qty} (+${diff} extra)
+                        </span>
+                      `;
+                    }
+
+                    return `
+                      <tr class="${diff === 0 && it.planned_qty > 0 ? 'bg-emerald-50/40' : ''}">
+                        <td class="py-2.5 px-3 text-center text-slate-400 border-r border-slate-200">${idx + 1}</td>
+                        <td class="py-2.5 px-3 border-r border-slate-200">
+                          <div class="font-black text-slate-900 flex items-center gap-1.5">
+                            ${diff >= 0 && it.planned_qty > 0 ? '<i data-lucide="check" class="w-4 h-4 text-emerald-600 stroke-[3]"></i>' : ''}
+                            <span>${it.carton_name}</span>
+                            <span class="px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${isShoper ? 'bg-sky-100 text-sky-800' : 'bg-purple-100 text-purple-800'}">${isShoper ? 'SHOPER' : 'CARTON'}</span>
+                          </div>
+                          <div class="text-[10px] text-slate-400 mt-0.5">Warehouse Stock: ${it.factory_stock} ${unit}</div>
+                        </td>
+                        <td class="py-2.5 px-3 text-center font-black text-slate-800 border-r border-slate-200">${it.planned_qty} ${unit}</td>
+                        <td class="py-2.5 px-3 border-r border-slate-200">
+                          <div class="flex items-center justify-center gap-1">
+                            <button type="button" onclick="CarLoading.adjustLoadNowQty(${it.carton_id}, -1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 font-black text-slate-700 cursor-pointer">-</button>
+                            <input type="number" min="0" max="${it.factory_stock}" value="${it.loaded_qty}"
+                                   onchange="CarLoading.setLoadNowQty(${it.carton_id}, this.value)"
+                                   class="w-16 text-center py-1 border border-slate-300 rounded-lg font-black text-slate-900 outline-none focus:border-emerald-500">
+                            <button type="button" onclick="CarLoading.adjustLoadNowQty(${it.carton_id}, 1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 font-black text-slate-700 cursor-pointer">+</button>
+                          </div>
+                        </td>
+                        <td class="py-2.5 px-3 text-center">${statusHtml}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Footer -->
+          <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+            <button type="button" onclick="CarLoading.closeLoadNowModal()" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold cursor-pointer">
+              Cancel
+            </button>
+            <button type="button" onclick="CarLoading.completeLoadNow()"
+                    class="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black shadow-md flex items-center gap-2 cursor-pointer active:scale-95">
+              <i data-lucide="check-circle-2" class="w-4 h-4"></i> Complete &amp; Save Loading Slip
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+    if (window.lucide) lucide.createIcons({ root: modalEl });
+    setTimeout(() => document.getElementById('pre-load-barcode-input')?.focus(), 40);
+  },
+
+  handlePreLoadScanBarcode(rawBarcode) {
+    const session = this._activeLoadNow;
+    if (!rawBarcode || !session) return false;
+    const code = String(rawBarcode).trim().toLowerCase();
+    let carton = (this.cartons || []).find(c => String(c.barcode || '').trim().toLowerCase() === code || String(c.qr_code || '').trim().toLowerCase() === code);
+    if (!carton) carton = (this.cartons || []).find(c => (c.carton_name || '').toLowerCase().includes(code));
+    if (!carton) {
+      app.playBeep?.('warning');
+      app.showToast(`No carton found matching "${rawBarcode}"`, 'warning');
+      return false;
+    }
+
+    const stock = Number(carton.factory_carton_stock) || 0;
+    let entry = session.items.find(it => Number(it.carton_id) === Number(carton.id));
+    if (!entry) {
+      if (stock <= 0) {
+        app.playBeep?.('warning');
+        app.showToast(`${carton.carton_name} has 0 warehouse stock.`, 'warning');
+        return false;
+      }
+      entry = {
+        carton_id: Number(carton.id),
+        carton_name: carton.carton_name,
+        package_type: carton.package_type || 'carton',
+        pieces_per_carton: carton.pieces_per_carton || 1,
+        factory_stock: stock,
+        planned_qty: 0,
+        loaded_qty: 1
+      };
+      session.items.push(entry);
+    } else {
+      if (entry.loaded_qty < entry.factory_stock) {
+        entry.loaded_qty += 1;
+      } else {
+        app.playBeep?.('warning');
+        app.showToast(`Max warehouse stock (${entry.factory_stock}) reached for ${entry.carton_name}.`, 'warning');
+        return false;
+      }
+    }
+
+    app.playBeep?.('success');
+    this.renderLoadNowScanModal();
+    return true;
+  },
+
+  adjustLoadNowQty(cartonId, delta) {
+    if (!this._activeLoadNow) return;
+    const entry = this._activeLoadNow.items.find(it => Number(it.carton_id) === Number(cartonId));
+    if (!entry) return;
+    entry.loaded_qty = Math.max(0, Math.min(entry.factory_stock, (Number(entry.loaded_qty) || 0) + delta));
+    this.renderLoadNowScanModal();
+  },
+
+  setLoadNowQty(cartonId, val) {
+    if (!this._activeLoadNow) return;
+    const entry = this._activeLoadNow.items.find(it => Number(it.carton_id) === Number(cartonId));
+    if (!entry) return;
+    entry.loaded_qty = Math.max(0, Math.min(entry.factory_stock, Number(val) || 0));
+    this.renderLoadNowScanModal();
+  },
+
+  closeLoadNowModal() {
+    this._activeLoadNow = null;
+    this.closeModal();
+  },
+
+  async completeLoadNow() {
+    const session = this._activeLoadNow;
+    if (!session) return;
+    const itemsToLoad = session.items
+      .filter(it => (Number(it.loaded_qty) || 0) > 0)
+      .map(it => ({ carton_id: it.carton_id, cartons_to_load: Number(it.loaded_qty) }));
+
+    if (itemsToLoad.length === 0) {
+      return app.showAlert({ title: 'Nothing Scanned', message: 'Please scan or enter at least 1 item quantity to load.' });
+    }
+
+    const hasDiff = session.items.some(it => (Number(it.loaded_qty) || 0) !== (Number(it.planned_qty) || 0));
+    const preLoadChanges = hasDiff ? session.items.map(it => {
+      const c = (this.cartons || []).find(x => Number(x.id) === Number(it.carton_id));
+      const prevQty = Number(it.planned_qty) || 0;
+      const newQty = Number(it.loaded_qty) || 0;
+      return {
+        carton_id: it.carton_id,
+        carton_name: it.carton_name,
+        package_type: it.package_type || 'carton',
+        pieces_per_carton: it.pieces_per_carton || 1,
+        prev_qty: prevQty,
+        new_qty: newQty,
+        delta: newQty - prevQty,
+        sale_price: Number(c?.carton_sale_price) || 0
+      };
+    }) : null;
+
+    const doSave = async () => {
+      app.showLoading?.();
+      try {
+        const res = await window.api.loadCarStock({
+          car_id: session.car_id,
+          date: session.date,
+          notes: session.notes,
+          items: itemsToLoad
+        });
+        if (res && res.success) {
+          if (preLoadChanges && res.batchId) {
+            try { localStorage.setItem(`car_loading_edit_changes_${res.batchId}`, JSON.stringify(preLoadChanges)); } catch (e) {}
+          }
+          const remaining = this.getPreLoadingSlips().filter(s => String(s.id) !== String(session.slipId));
+          this.savePreLoadingSlips(remaining);
+          this._activeLoadNow = null;
+          this.closeModal();
+          app.showToast(`Stock loaded! Loading Slip #: ${res.dispatchNo}`, 'success');
+          await this.loadData();
+          this.switchTab('history');
+        } else {
+          app.showAlert({ title: 'Loading Error', message: res?.error || 'Failed to save loading slip.' });
+        }
+      } finally {
+        app.hideLoading?.();
+      }
+    };
+
+    const car = (this.cars || []).find(c => Number(c.id) === Number(session.car_id));
+    const loadedItems = session.items.filter(it => (Number(it.loaded_qty) || 0) > 0);
+    const previewBatch = {
+      dispatch_no: session.slip_no,
+      date: session.date,
+      created_at: new Date().toISOString(),
+      car_number: car ? car.car_number : 'Vehicle',
+      driver_name: car ? (car.driver_name || '') : '',
+      phone: car ? (car.phone || '') : '',
+      notes: session.notes || '',
+      _isPreLoadPreview: true,
+      items: loadedItems.map(it => {
+        const c = (this.cartons || []).find(x => Number(x.id) === Number(it.carton_id));
+        return {
+          carton_id: it.carton_id,
+          carton_name: it.carton_name,
+          package_type: it.package_type || 'carton',
+          pieces_per_carton: it.pieces_per_carton || 1,
+          cartons_loaded: Number(it.loaded_qty) || 0,
+          sale_price: Number(c?.carton_sale_price) || 0
+        };
+      })
+    };
+
+    const html = this.buildLoadingGatePassHtml(previewBatch, preLoadChanges);
+    app.showA5Preview(html, `Loading Slip Preview - ${session.slip_no}`, {
+      confirmText: 'Confirm & Add to Loading Slips',
+      cancelText: 'Back to Scan',
+      onConfirm: doSave
+    });
   }
 };

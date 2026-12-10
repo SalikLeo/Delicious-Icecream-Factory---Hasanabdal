@@ -30,31 +30,29 @@ window.Purchases = {
     container.innerHTML = `
       <div class="h-full flex flex-col gap-3.5 w-full overflow-y-auto custom-scrollbar">
         
-        <!-- Header -->
-        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shrink-0 no-print">
-          <div class="flex items-center gap-3">
-            <div class="w-11 h-11 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center shrink-0 shadow-2xs">
-              <i data-lucide="shopping-bag" class="w-6 h-6"></i>
+        <!-- Header Banner -->
+        <div class="bg-gradient-to-r from-emerald-950 via-slate-900 to-slate-900 text-white p-4 px-5 rounded-2xl shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border border-emerald-800/40 shrink-0 no-print">
+          <div>
+            <div class="flex items-center gap-2 mb-1">
+              <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono text-[11px] font-black border border-emerald-500/30">PURCHASES</span>
+              <h2 class="text-2xl font-black tracking-tight text-white">Raw Material Purchases</h2>
             </div>
-            <div>
-              <h2 class="text-xl md:text-2xl font-black text-slate-900 tracking-tight">Raw Material Purchases</h2>
-              <p class="text-xs text-slate-500 font-medium">Record factory raw material purchases, multi-item bills, vendor debt &amp; payment tracking.</p>
-            </div>
+            <p class="text-xs text-slate-300 font-medium">Record factory raw material purchases, multi-item bills, vendor debt &amp; payment tracking.</p>
           </div>
 
           <div class="flex items-center gap-2 flex-wrap">
             <button type="button" onclick="app.navigate('item-purchases')"
-                    class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-sm hover:shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+                    class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 shadow-xs transition-all flex items-center gap-2 cursor-pointer active:scale-95"
                     title="View item-wise raw material purchases breakdown">
-              <i data-lucide="package" class="w-4 h-4 text-emerald-400"></i> Item Purchases
+              <i data-lucide="package" class="w-4 h-4 text-emerald-600"></i> Item Purchases
             </button>
             <button type="button" onclick="Purchases.printReport()"
-                    class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs rounded-xl border border-slate-700 shadow-sm transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+                    class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 shadow-xs transition-all flex items-center gap-2 cursor-pointer active:scale-95"
                     title="Print Purchases Report (A5)">
-              <i data-lucide="printer" class="w-4 h-4"></i> Print
+              <i data-lucide="printer" class="w-4 h-4 text-slate-600"></i> Print
             </button>
             <button type="button" onclick="Purchases.openPurchaseModal()"
-                    class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95">
+                    class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95">
               <i data-lucide="plus" class="w-4 h-4"></i> Record Purchase
             </button>
           </div>
@@ -150,44 +148,44 @@ window.Purchases = {
         <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex-1 flex flex-col min-h-0">
           <div class="overflow-x-auto flex-1">
             <table class="w-full text-left text-xs border-collapse border border-slate-200">
-              <thead id="pur-table-head" class="bg-slate-100/90 text-[10px] font-black uppercase text-slate-500 border-b border-slate-200 sticky top-0 z-10">
-                <tr>
-                  <th class="py-2 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
-                  <th onclick="Purchases.toggleSort('date')" class="py-2 px-3 border-r border-slate-200 whitespace-nowrap cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+              <thead id="pur-table-head" class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+                <tr class="bg-amber-100 border-b-2 border-amber-300">
+                  <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+                  <th onclick="Purchases.toggleSort('date')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 whitespace-nowrap cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-between gap-1">
                       <span>Date</span>
                       ${this.getSortIcon('date')}
                     </div>
                   </th>
-                  <th onclick="Purchases.toggleSort('invoice')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="Purchases.toggleSort('invoice')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-between gap-1">
                       <span>Invoice #</span>
                       ${this.getSortIcon('invoice')}
                     </div>
                   </th>
-                  <th class="py-2 px-3 border-r border-slate-200">
+                  <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">
                     <span>Items</span>
                   </th>
-                  <th onclick="Purchases.toggleSort('supplier')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="Purchases.toggleSort('supplier')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-between gap-1">
                       <span>Supplier</span>
                       ${this.getSortIcon('supplier')}
                     </div>
                   </th>
-                  <th onclick="Purchases.toggleSort('total_cost')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="Purchases.toggleSort('total_cost')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-end gap-1">
                       <span>Total</span>
                       ${this.getSortIcon('total_cost')}
                     </div>
                   </th>
-                  <th class="py-2 px-3 text-right border-r border-slate-200">
+                  <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">
                     <span>Paid</span>
                   </th>
-                  <th class="py-2 px-3 text-right border-r border-slate-200">
+                  <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">
                     <span>Balance</span>
                   </th>
-                  <th class="py-2 px-3 border-r border-slate-200">Notes</th>
-                  <th class="py-2 px-3 text-center">Actions</th>
+                  <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Notes</th>
+                  <th class="bg-amber-100 py-2.5 px-3 text-center text-amber-950 font-black">Actions</th>
                 </tr>
               </thead>
               <tbody id="pur-table-body" class="divide-y divide-slate-100 font-semibold text-slate-700">
@@ -213,6 +211,9 @@ window.Purchases = {
       this.materials = await window.api.getRawMaterials() || [];
       this.suppliersList = await window.api.getSuppliers() || [];
       this.suppliers = await window.api.getRawMaterialSuppliers() || [];
+      this.supplierPayments = (window.api && window.api.getAllSupplierTransactions)
+        ? (await window.api.getAllSupplierTransactions({ type: 'payment' }) || [])
+        : [];
 
       this.populateDropdowns();
       this.applyFilters();
@@ -373,7 +374,28 @@ window.Purchases = {
     const list = this.filteredPurchases;
     const totalCount = list.length;
     const totalCost = list.reduce((sum, p) => sum + (Number(p.total_cost) || 0), 0);
-    const totalPaid = list.reduce((sum, p) => sum + (p.paid_amount != null ? Number(p.paid_amount) : Number(p.total_cost) || 0), 0);
+    const purchasePaid = list.reduce((sum, p) => sum + (p.paid_amount != null ? Number(p.paid_amount) : Number(p.total_cost) || 0), 0);
+
+    // Include direct supplier Khata payments made in the selected period & supplier
+    let directPays = [...(this.supplierPayments || [])];
+    if (this.periodType === 'day' && this.selectedDate) {
+      directPays = directPays.filter(p => (p.date || '').slice(0, 10) === this.selectedDate);
+    } else if (this.periodType === 'month' && this.selectedDate) {
+      const ym = this.selectedDate.slice(0, 7);
+      directPays = directPays.filter(p => (p.date || '').startsWith(ym));
+    } else if (this.periodType === 'year' && this.selectedYear) {
+      const y = String(this.selectedYear);
+      directPays = directPays.filter(p => (p.date || '').startsWith(y));
+    } else if (this.periodType === 'custom') {
+      if (this.startDate) directPays = directPays.filter(p => (p.date || '').slice(0, 10) >= this.startDate);
+      if (this.endDate) directPays = directPays.filter(p => (p.date || '').slice(0, 10) <= this.endDate);
+    }
+    if (this.selectedSupplier) {
+      const selSupLower = this.selectedSupplier.toLowerCase();
+      directPays = directPays.filter(p => (p.supplier_name || '').toLowerCase() === selSupLower);
+    }
+    const directPaid = directPays.reduce((sum, p) => sum + (Number(p.paid_amount) || 0), 0);
+    const totalPaid = purchasePaid + directPaid;
 
     // Real-time Khata Balance matching the Suppliers & Vendor Khata tab
     let totalPending = 0;
@@ -520,16 +542,18 @@ window.Purchases = {
     if (tfoot) {
       tfoot.innerHTML = `
         <tr class="bg-slate-100/90 text-slate-900 border-t-2 border-slate-300">
-          <td colspan="5" class="py-2.5 px-3 uppercase tracking-wider font-black text-[11px] border-r border-slate-200">
-            TOTAL: ${this.filteredPurchases.length} PURCHASES
+          <td colspan="5" class="py-2.5 px-3 uppercase tracking-wider font-black border-r border-slate-200">
+            <div class="font-black text-slate-900 text-sm">
+              <span class="text-amber-700 font-black">TOTAL:</span> ${this.filteredPurchases.length} PURCHASES
+            </div>
           </td>
-          <td class="py-2.5 px-3 text-right font-mono font-black text-slate-900 text-xs border-r border-slate-200">
+          <td class="py-2.5 px-3 text-right font-mono font-black text-slate-900 text-sm border-r border-slate-200">
             Rs. ${Math.round(sumCost).toLocaleString()}
           </td>
-          <td class="py-2.5 px-3 text-right font-mono font-black text-emerald-700 text-xs border-r border-slate-200">
+          <td class="py-2.5 px-3 text-right font-mono font-black text-emerald-700 text-sm border-r border-slate-200">
             Rs. ${Math.round(sumPaid).toLocaleString()}
           </td>
-          <td class="py-2.5 px-3 text-right font-mono font-black text-rose-600 text-xs border-r border-slate-200">
+          <td class="py-2.5 px-3 text-right font-mono font-black text-rose-600 text-sm border-r border-slate-200">
             Rs. ${Math.round(sumPending).toLocaleString()}
           </td>
           <td colspan="2" class="py-2.5 px-3"></td>
@@ -567,9 +591,9 @@ window.Purchases = {
   getSortIcon(field) {
     const isActive = this.sortField === field;
     if (!isActive) {
-      return `<span class="sort-icon-wrap opacity-40"><i data-lucide="chevrons-up-down" class="w-3.5 h-3.5"></i></span>`;
+      return `<span class="sort-icon-wrap text-amber-800/40"><i data-lucide="chevrons-up-down" class="w-3.5 h-3.5"></i></span>`;
     }
-    return `<span class="sort-icon-wrap text-emerald-600"><i data-lucide="${this.sortOrder === 'asc' ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5"></i></span>`;
+    return `<span class="sort-icon-wrap text-amber-900"><i data-lucide="${this.sortOrder === 'asc' ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5"></i></span>`;
   },
 
   onSearchChange(val) {
@@ -802,10 +826,15 @@ window.Purchases = {
 
               <div>
                 <label class="block text-[10px] font-black uppercase text-slate-600 mb-1">Payment Method</label>
-                <select id="pmo-payment-method" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-emerald-500 shadow-2xs">
+                <select id="pmo-payment-method" onchange="Purchases.onPaymentMethodChange(this.value)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-emerald-500 shadow-2xs">
                   <option value="Cash" ${p && p.payment_method === 'Cash' ? 'selected' : ''}>💵 Cash</option>
                   <option value="Online" ${p && (p.payment_method === 'Online' || p.payment_method === 'Bank') ? 'selected' : ''}>💳 Online</option>
+                  <option value="Split" ${p && (p.payment_method || '').includes('Online') && (p.payment_method || '').includes('Cash') ? 'selected' : ''}>🔀 Both (Cash + Online)</option>
                 </select>
+                <div id="pmo-split-wrap" class="${p && (p.payment_method || '').includes('Online') && (p.payment_method || '').includes('Cash') ? 'grid' : 'hidden'} grid-cols-2 gap-1.5 mt-1.5">
+                  <input type="number" min="0" step="any" id="pmo-split-cash" placeholder="Cash Rs." oninput="Purchases.syncSplitPayment('cash')" class="w-full px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-900 outline-none">
+                  <input type="number" min="0" step="any" id="pmo-split-online" placeholder="Online Rs." oninput="Purchases.syncSplitPayment('online')" class="w-full px-2 py-1 bg-indigo-50/60 border border-indigo-300 rounded-lg text-xs font-bold text-indigo-950 outline-none">
+                </div>
               </div>
             </div>
 
@@ -886,10 +915,15 @@ window.Purchases = {
                 <div class="bg-white p-3 rounded-xl border border-emerald-300 shadow-2xs">
                   <div class="flex justify-between items-center mb-1">
                     <span class="text-[10px] font-black uppercase text-emerald-800">Amount Paid Now (Rs.) *</span>
+                    <div class="flex items-center gap-1">
+                      <button type="button" onclick="Purchases.setPaymentShortcut('zero')" class="text-[9px] font-black px-1.5 py-0.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded transition cursor-pointer">Rs. 0 (Unpaid)</button>
+                      <button type="button" onclick="Purchases.setPaymentShortcut('full')" class="text-[9px] font-black px-1.5 py-0.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded transition cursor-pointer">Full</button>
+                    </div>
                   </div>
                   <input type="number" step="any" min="0" id="pmo-paid" placeholder="0"
                          value="${p && p.paid_amount != null ? p.paid_amount : ''}"
-                         oninput="delete this.dataset.autoFilled; Purchases.calcModalSummary()"
+                         ${p && p.paid_amount != null ? 'data-manually-edited="true"' : ''}
+                         oninput="this.dataset.manuallyEdited = 'true'; delete this.dataset.autoFilled; Purchases.calcModalSummary()"
                          class="w-full px-2.5 py-1.5 text-base font-black text-emerald-800 bg-emerald-50/30 border border-emerald-300 rounded-lg outline-none focus:ring-2 focus:ring-emerald-200 font-mono tabular-nums">
                   
                 </div>
@@ -1162,14 +1196,15 @@ window.Purchases = {
     const paidInput = document.getElementById('pmo-paid');
     if (!paidInput) return;
 
-    if (type === 'full') {
-      paidInput.value = Math.round(grandTotal);
+    paidInput.dataset.manuallyEdited = 'true';
+    delete paidInput.dataset.autoFilled;
+
+    if (type === 'zero' || type === 'credit') {
+      paidInput.value = 0;
     } else if (type === 'half') {
       paidInput.value = Math.round(grandTotal / 2);
-    } else if (type === 'credit') {
-      paidInput.value = 0;
-      const methodSelect = document.getElementById('pmo-payment-method');
-      if (methodSelect) methodSelect.value = 'Credit';
+    } else if (type === 'full') {
+      paidInput.value = Math.round(grandTotal);
     }
 
     this.calcModalSummary();
@@ -1183,11 +1218,23 @@ window.Purchases = {
     });
 
     const paidInput = document.getElementById('pmo-paid');
-    if (paidInput && (!paidInput.value || Number(paidInput.value) === 0 || paidInput.dataset.autoFilled === 'true')) {
-      paidInput.value = grandTotal > 0 ? grandTotal : '';
+    if (paidInput && paidInput.dataset.manuallyEdited !== 'true') {
+      paidInput.value = grandTotal > 0 ? grandTotal : 0;
       paidInput.dataset.autoFilled = 'true';
     }
-    let paidAmount = paidInput && paidInput.value !== '' ? Number(paidInput.value) : grandTotal;
+
+    let paidAmount = 0;
+    if (paidInput) {
+      if (paidInput.value !== '' && !isNaN(Number(paidInput.value))) {
+        paidAmount = Math.max(0, Number(paidInput.value));
+      } else if (paidInput.dataset.manuallyEdited === 'true') {
+        paidAmount = 0;
+      } else {
+        paidAmount = grandTotal;
+      }
+    } else {
+      paidAmount = grandTotal;
+    }
     if (paidAmount < 0) paidAmount = 0;
 
     const remaining = Math.max(0, grandTotal - paidAmount);
@@ -1252,6 +1299,41 @@ window.Purchases = {
     }
   },
 
+  onPaymentMethodChange(val) {
+    const wrap = document.getElementById('pmo-split-wrap');
+    if (!wrap) return;
+    if (val === 'Split') {
+      wrap.classList.remove('hidden');
+      wrap.classList.add('grid');
+      const paidEl = document.getElementById('pmo-paid-amount');
+      const total = Math.max(0, Number(paidEl?.value) || 0);
+      const cInp = document.getElementById('pmo-split-cash');
+      const oInp = document.getElementById('pmo-split-online');
+      if (cInp && oInp) {
+        cInp.value = total || '';
+        oInp.value = '';
+      }
+    } else {
+      wrap.classList.add('hidden');
+      wrap.classList.remove('grid');
+    }
+  },
+
+  syncSplitPayment(source = 'online') {
+    const total = Math.max(0, Number(document.getElementById('pmo-paid-amount')?.value) || 0);
+    const cInp = document.getElementById('pmo-split-cash');
+    const oInp = document.getElementById('pmo-split-online');
+    if (source === 'online') {
+      let o = Math.max(0, Number(oInp?.value) || 0);
+      if (o > total) { o = total; if (oInp) oInp.value = o || ''; }
+      if (cInp) cInp.value = Math.max(0, total - o) || '';
+    } else {
+      let c = Math.max(0, Number(cInp?.value) || 0);
+      if (c > total) { c = total; if (cInp) cInp.value = c || ''; }
+      if (oInp) oInp.value = Math.max(0, total - c) || '';
+    }
+  },
+
   async handlePurchaseSubmit(e, purchaseId = null) {
     e.preventDefault();
 
@@ -1298,12 +1380,28 @@ window.Purchases = {
     const supplierName = supplierObj ? supplierObj.name : '';
 
     const date = document.getElementById('pmo-date').value;
-    const paymentMethod = document.getElementById('pmo-payment-method').value;
+    const rawMethod = document.getElementById('pmo-payment-method').value;
+    let paymentMethod = rawMethod;
+    if (rawMethod === 'Split') {
+      const c = Math.round(Number(document.getElementById('pmo-split-cash')?.value) || 0);
+      const o = Math.round(Number(document.getElementById('pmo-split-online')?.value) || 0);
+      if (c > 0 && o > 0) paymentMethod = `Cash: ${c.toLocaleString()} + Online: ${o.toLocaleString()}`;
+      else if (o > 0) paymentMethod = 'Online';
+      else if (c > 0) paymentMethod = 'Cash';
+      else paymentMethod = 'Cash + Online';
+    }
     const notes = document.getElementById('pmo-notes').value.trim();
 
     const grandTotal = validItems.reduce((sum, it) => sum + it.total_cost, 0);
     const paidInput = document.getElementById('pmo-paid');
-    let paidAmount = paidInput && paidInput.value !== '' ? Number(paidInput.value) : grandTotal;
+    let paidAmount = 0;
+    if (paidInput && paidInput.value !== '' && !isNaN(Number(paidInput.value))) {
+      paidAmount = Math.max(0, Number(paidInput.value));
+    } else if (paidInput && paidInput.dataset.manuallyEdited === 'true') {
+      paidAmount = 0;
+    } else {
+      paidAmount = grandTotal;
+    }
     if (paidAmount < 0) paidAmount = 0;
     if (paidAmount > grandTotal) paidAmount = grandTotal;
 
@@ -1417,7 +1515,10 @@ window.Purchases = {
 
           await this.loadData();
           if (window.Suppliers && typeof Suppliers.loadData === 'function') {
-            Suppliers.loadData();
+            await Suppliers.loadData();
+            if (Suppliers.selectedSupplierId && typeof Suppliers.selectSupplier === 'function') {
+              await Suppliers.selectSupplier(Suppliers.selectedSupplierId);
+            }
           }
           if (window.RawMaterials && RawMaterials.container) {
             RawMaterials.loadData();
@@ -1481,7 +1582,12 @@ window.Purchases = {
         app.showToast('Purchase deleted, stock reverted, and supplier khata adjusted', 'success');
         await this.loadData();
         if (window.Suppliers && typeof Suppliers.loadData === 'function') {
-          Suppliers.loadData();
+          await Suppliers.loadData();
+          if (Suppliers.selectedSupplierId && typeof Suppliers.selectSupplier === 'function') {
+            await Suppliers.selectSupplier(Suppliers.selectedSupplierId);
+          } else if (typeof Suppliers.renderSupplierDetail === 'function') {
+            await Suppliers.renderSupplierDetail();
+          }
         }
         if (window.RawMaterials && RawMaterials.container) {
           RawMaterials.loadData();
@@ -1518,6 +1624,12 @@ window.Purchases = {
     const paidAmt = p.paid_amount != null ? Number(p.paid_amount) : totalBill;
     const remainingDue = Number(p.remaining_balance) || 0;
     const supplierCurrentBal = p.supplier_current_balance != null ? Number(p.supplier_current_balance) : null;
+    let previousBal = 0;
+    if (p.previous_balance !== null && p.previous_balance !== undefined && Number(p.previous_balance) !== 0) {
+      previousBal = Number(p.previous_balance);
+    } else if (supplierCurrentBal !== null) {
+      previousBal = supplierCurrentBal - remainingDue;
+    }
 
     const html = `
       <div class="receipt-a5" style="width: 100%; max-width: 148mm; margin: 0 auto; padding: 6px 10px 0 10px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #000; background: #fff; box-sizing: border-box; line-height: 1.4;">
@@ -1587,8 +1699,12 @@ window.Purchases = {
             </tr>
             ${supplierCurrentBal !== null ? `
               <tr style="background: #fff;">
-                <td colspan="4" style="border: 1px solid #000; padding: 5px 6px; text-align: right; font-weight: 800; text-transform: uppercase; color: #000; font-size: 9.5px;">Supplier Total Outstanding Balance:</td>
-                <td style="border: 1px solid #000; padding: 5px 6px; text-align: right; font-weight: 800; font-size: 10.5px; color: #000;">Rs. ${Math.round(supplierCurrentBal).toLocaleString()}</td>
+                <td colspan="4" style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 700; color: #000; font-size: 8.5px;">Previous Balance:</td>
+                <td style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 800; font-size: 9.5px; color: #000;">${previousBal < 0 ? `Rs. ${Math.round(Math.abs(previousBal)).toLocaleString()} (Advance)` : `Rs. ${Math.round(previousBal).toLocaleString()}`}</td>
+              </tr>
+              <tr style="background: #fff;">
+                <td colspan="4" style="border: 1px solid #000; padding: 5px 6px; text-align: right; font-weight: 800; text-transform: uppercase; color: #000; font-size: 9.5px;">${supplierCurrentBal < 0 ? 'Supplier Total Advance Balance:' : 'Supplier Total Outstanding Balance:'}</td>
+                <td style="border: 1px solid #000; padding: 5px 6px; text-align: right; font-weight: 800; font-size: 10.5px; color: #000;">Rs. ${Math.round(Math.abs(supplierCurrentBal)).toLocaleString()}</td>
               </tr>
             ` : ''}
           </tfoot>

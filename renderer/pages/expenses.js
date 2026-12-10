@@ -23,28 +23,29 @@ const Expenses = {
     const isStatsVisible = savedShowStats !== null ? Boolean(savedShowStats) : true;
 
     container.innerHTML = `
-      <div class="flex justify-between items-center mb-6 no-print flex-wrap gap-4">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 border border-amber-200/80 flex items-center justify-center shrink-0 shadow-2xs">
-            <i data-lucide="receipt" class="w-5 h-5"></i>
+      <!-- Header Banner -->
+      <div class="bg-gradient-to-r from-rose-950 via-slate-900 to-slate-900 text-white p-4 px-5 rounded-2xl shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border border-rose-800/40 mb-4 shrink-0 no-print">
+        <div>
+          <div class="flex items-center gap-2 mb-1">
+            <span class="px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-mono text-[11px] font-black border border-rose-500/30">EXPENSES</span>
+            <h2 class="text-2xl font-black tracking-tight text-white">Factory Expenses</h2>
           </div>
-          <h2 class="text-xl md:text-2xl font-black text-slate-900 tracking-tight">Factory Expenses</h2>
+          <p class="text-xs text-slate-300 font-medium">Record factory operational expenses, utility bills, maintenance costs, and category summaries.</p>
         </div>
-        <div class="flex items-center gap-2">
-          <button onclick="Expenses.toggleStats()" id="exp-stats-toggle-btn" class="h-10 px-3.5 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 text-slate-700 font-bold text-sm rounded-xl flex items-center gap-2 shadow-sm hover:shadow transition-all active:scale-95 cursor-pointer">
-            <i data-lucide="${isStatsVisible ? 'eye-off' : 'eye'}" class="w-4 h-4 text-slate-400" id="exp-stats-toggle-icon"></i>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button onclick="Expenses.toggleStats()" id="exp-stats-toggle-btn" class="h-10 px-3.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-bold text-xs rounded-xl flex items-center gap-2 shadow-xs transition-all active:scale-95 cursor-pointer">
+            <i data-lucide="${isStatsVisible ? 'eye-off' : 'eye'}" class="w-4 h-4 text-slate-500" id="exp-stats-toggle-icon"></i>
             <span id="exp-stats-toggle-text">${isStatsVisible ? 'Hide Stats' : 'Show Stats'}</span>
           </button>
-          <div class="h-6 w-[1px] bg-slate-200 mx-1"></div>
-          <button onclick="Expenses.printExpenses()" class="h-10 px-3.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm rounded-xl flex items-center gap-2 shadow-sm hover:shadow transition-all active:scale-95 border border-slate-900 cursor-pointer">
-            <i data-lucide="printer" class="w-4 h-4 text-amber-400"></i>
+          <button onclick="Expenses.printExpenses()" class="h-10 px-3.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-bold text-xs rounded-xl flex items-center gap-2 shadow-xs transition-all active:scale-95 cursor-pointer">
+            <i data-lucide="printer" class="w-4 h-4 text-slate-600"></i>
             <span>Print</span>
           </button>
-          <button onclick="Expenses.openCategoryModal()" class="h-10 px-3.5 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 text-slate-700 font-bold text-sm rounded-xl flex items-center gap-2 shadow-sm hover:shadow transition-all active:scale-95 cursor-pointer">
-            <i data-lucide="tag" class="w-4 h-4 text-slate-400"></i>
+          <button onclick="Expenses.openCategoryModal()" class="h-10 px-3.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-bold text-xs rounded-xl flex items-center gap-2 shadow-xs transition-all active:scale-95 cursor-pointer">
+            <i data-lucide="tag" class="w-4 h-4 text-slate-600"></i>
             <span>Categories</span>
           </button>
-          <button onclick="Expenses.openForm()" class="h-10 px-4 bg-accent hover:bg-amber-500 text-slate-950 font-bold text-sm rounded-xl flex items-center gap-2 shadow-sm hover:shadow transition-all active:scale-95 border border-amber-400/50 cursor-pointer">
+          <button onclick="Expenses.openForm()" class="h-10 px-4 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs rounded-xl flex items-center gap-2 shadow-md transition-all active:scale-95 cursor-pointer">
             <i data-lucide="plus" class="w-4 h-4 stroke-[2.5]"></i>
             <span>Add Expense</span>
           </button>
@@ -60,7 +61,7 @@ const Expenses = {
       <div class="bg-white p-3.5 rounded-xl shadow-sm border border-slate-200 mb-6 flex gap-4 items-center flex-wrap no-print">
         <div class="relative flex-1 min-w-[200px]">
           <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
-          <input type="text" id="exp-search" oninput="Expenses.applyFilters()" placeholder="Search expenses by description, category, or person..." class="w-full pl-9 pr-9 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent focus:bg-white transition-all text-xs font-medium">
+          <input type="text" id="exp-search" oninput="Expenses.applyFilters()" placeholder="Search expenses by expense #, description, category, or person..." class="w-full pl-9 pr-9 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent focus:bg-white transition-all text-xs font-medium">
           <button type="button" id="exp-search-clear-btn" onclick="Expenses.clearSearch()" title="Clear search" class="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-md hover:bg-slate-200 text-slate-400 hover:text-slate-700 flex items-center justify-center transition-all cursor-pointer hidden"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
         </div>
         
@@ -157,14 +158,15 @@ const Expenses = {
       <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-6 flex flex-col">
         <div class="overflow-auto max-h-[calc(100vh-320px)] custom-scrollbar">
           <table class="w-full text-sm text-left border-collapse border-b border-slate-200">
-            <thead class="bg-slate-50 text-slate-500 border-b border-slate-200 uppercase text-[11px] font-black tracking-wider sticky top-0 z-10 shadow-sm">
-              <tr class="border-b border-slate-200">
-                <th class="px-2 py-2 border-r border-slate-200 text-center w-10 bg-slate-50 text-slate-600 font-black text-[13px]">#</th>
-                <th class="px-4 py-2 border-r border-slate-200 bg-amber-50 text-amber-700 font-black text-[11px] uppercase tracking-wider">Date</th>
-                <th class="px-4 py-2 border-r border-slate-200 bg-indigo-50 text-indigo-700 font-black text-[11px] uppercase tracking-wider">Category</th>
-                <th class="px-4 py-2 border-r border-slate-200 bg-purple-50 text-purple-700 font-black text-[11px] uppercase tracking-wider">Description</th>
-                <th class="px-4 py-2 text-right border-r border-slate-200 bg-red-50 text-red-700 font-black text-[11px] uppercase tracking-wider">Amount</th>
-                <th class="px-4 py-2 text-right bg-slate-100 text-slate-700 font-black text-[11px] uppercase tracking-wider no-print">Actions</th>
+            <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 border-b-2 border-amber-300 shadow-xs select-none">
+              <tr class="bg-amber-100 border-b-2 border-amber-300">
+                <th class="py-2.5 px-2 border-r border-amber-200 text-center w-10 bg-amber-100 text-amber-950 font-black text-xs">#</th>
+                <th class="py-2.5 px-4 border-r border-amber-200 bg-amber-100 text-amber-950 font-black text-[11px] uppercase tracking-wider">Date</th>
+                <th class="py-2.5 px-3 border-r border-amber-200 text-center w-28 bg-amber-100 text-amber-950 font-black text-[11px] uppercase tracking-wider">Expense #</th>
+                <th class="py-2.5 px-4 border-r border-amber-200 bg-amber-100 text-amber-950 font-black text-[11px] uppercase tracking-wider">Category</th>
+                <th class="py-2.5 px-4 border-r border-amber-200 bg-amber-100 text-amber-950 font-black text-[11px] uppercase tracking-wider">Description</th>
+                <th class="py-2.5 px-4 text-right border-r border-amber-200 bg-amber-100 text-amber-950 font-black text-[11px] uppercase tracking-wider">Amount</th>
+                <th class="py-2.5 px-4 text-right bg-amber-100 text-amber-950 font-black text-[11px] uppercase tracking-wider no-print">Actions</th>
               </tr>
             </thead>
             <tbody id="expenses-list" class="divide-y divide-slate-200 bg-white">
@@ -248,9 +250,9 @@ const Expenses = {
             <!-- Search & Count Header -->
             <div class="space-y-2">
               <div class="relative">
-                <i data-lucide="search" class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                <i data-lucide="search" class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
                 <input type="text" id="cat-search" oninput="Expenses.filterCategories(this.value)" placeholder="Search categories..."
-                       class="w-full pl-8.5 pr-8 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:border-amber-500">
+                       class="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all">
                 <button type="button" id="cat-search-clear" onclick="Expenses.clearCategorySearch()" title="Clear search"
                         class="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 rounded hover:bg-slate-200 text-slate-400 hover:text-slate-700 flex items-center justify-center cursor-pointer hidden">
                   <i data-lucide="x" class="w-3 h-3"></i>
@@ -451,10 +453,16 @@ const Expenses = {
     const selDate = document.getElementById('exp-stats-date-picker')?.value;
 
     let filtered = this.expenses.filter(e => {
+      const expCode = `exp-${e.id}`.toLowerCase();
+      const numCode = `#${e.id}`.toLowerCase();
+      const rawId = String(e.id);
       const matchesSearch = !term || 
         (e.description || '').toLowerCase().includes(term) || 
         (e.category || '').toLowerCase().includes(term) ||
-        (e.paid_by || '').toLowerCase().includes(term);
+        (e.paid_by || '').toLowerCase().includes(term) ||
+        expCode.includes(term) ||
+        numCode.includes(term) ||
+        rawId === term;
 
       const matchesCat = (cat === 'All' || e.category === cat);
 
@@ -779,15 +787,17 @@ const Expenses = {
           <thead>
             <tr>
               <th style="border: 1px solid #000; padding: 4px 5px; width: 6%; text-align: center; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000; background: #fff;">#</th>
+              <th style="border: 1px solid #000; padding: 4px 5px; width: 14%; text-align: center; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000; background: #fff;">Expense #</th>
               <th style="border: 1px solid #000; padding: 4px 6px; text-align: left; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000; background: #fff;">Expense Details</th>
-              <th style="border: 1px solid #000; padding: 4px 6px; width: 24%; text-align: left; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000; background: #fff;">Category</th>
-              <th style="border: 1px solid #000; padding: 4px 6px; width: 24%; text-align: right; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000; background: #fff;">Amount (Rs.)</th>
+              <th style="border: 1px solid #000; padding: 4px 6px; width: 22%; text-align: left; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000; background: #fff;">Category</th>
+              <th style="border: 1px solid #000; padding: 4px 6px; width: 22%; text-align: right; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000; background: #fff;">Amount (Rs.)</th>
             </tr>
           </thead>
           <tbody>
             ${list.map((e, idx) => `
               <tr>
                 <td style="border: 1px solid #000; padding: 3px 5px; text-align: center; font-size: 8px; font-weight: 700; color: #000;">${idx + 1}</td>
+                <td style="border: 1px solid #000; padding: 3px 5px; text-align: center; font-size: 8px; font-weight: 800; font-family: monospace; color: #000;">EXP-${e.id}</td>
                 <td style="border: 1px solid #000; padding: 3px 6px; font-size: 8.5px; color: #000;">
                   <div style="font-weight: 700; line-height: 1.25;">${e.description || e.category || 'Expense'}</div>
                   <div style="font-size: 7.5px; font-weight: 600; color: #000; margin-top: 1px;">
@@ -800,7 +810,7 @@ const Expenses = {
                 </td>
               </tr>
             `).join('')}
-            ${list.length === 0 ? '<tr><td colspan="4" style="border: 1px solid #000; padding: 10px; text-align: center; font-weight: 600; color: #000;">No expenses recorded.</td></tr>' : ''}
+            ${list.length === 0 ? '<tr><td colspan="5" style="border: 1px solid #000; padding: 10px; text-align: center; font-weight: 600; color: #000;">No expenses recorded.</td></tr>' : ''}
           </tbody>
         </table>
 
@@ -931,7 +941,7 @@ const Expenses = {
     if (!tbody) return;
 
     if (!list || list.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" class="px-6 py-12 text-center text-slate-400 font-medium italic">No expenses found for this period.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="px-6 py-12 text-center text-slate-400 font-medium italic">No expenses found for this period.</td></tr>`;
       if (tfoot) tfoot.innerHTML = '';
       if (footer) footer.innerHTML = '';
       if (window.lucide) lucide.createIcons();
@@ -951,6 +961,9 @@ const Expenses = {
       <tr class="hover:bg-slate-50 border-b border-slate-200 group transition-colors">
         <td class="px-2 py-1 border-r border-slate-200 text-center font-bold text-slate-600 tabular-nums text-xs">${startIdx + index + 1}</td>
         <td class="px-4 py-1 border-r border-slate-200 font-bold text-slate-800 text-xs whitespace-nowrap">${app.formatDateTime(e.date, e.created_at)}</td>
+        <td class="px-3 py-1 border-r border-slate-200 text-center whitespace-nowrap">
+          <span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200 font-mono font-black text-xs">EXP-${e.id}</span>
+        </td>
         <td class="px-4 py-1 border-r border-slate-200">
           <span class="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-lg text-xs font-bold uppercase tracking-wider">${e.category}</span>
         </td>
@@ -973,16 +986,16 @@ const Expenses = {
     if (tfoot) {
       tfoot.innerHTML = `
         <tr class="bg-slate-100/95 text-slate-900 border-t-2 border-slate-300">
-          <td colspan="4" class="px-4 py-2 uppercase tracking-wider font-black text-[11px] border-r border-slate-200 text-left">
-            <div class="flex items-center gap-1.5 font-black text-slate-900 text-xs">
+          <td colspan="5" class="px-4 py-2 uppercase tracking-wider font-black text-xs border-r border-slate-200 text-left">
+            <div class="flex items-center gap-1.5 font-black text-slate-900 text-sm">
               <span class="text-rose-600 font-black">TOTAL:</span>
               <span>${list.length} ${list.length === 1 ? 'EXPENSE' : 'EXPENSES'}</span>
             </div>
           </td>
-          <td class="px-4 py-2 text-right font-black text-rose-700 text-xs tabular-nums border-r border-slate-200">
+          <td class="px-4 py-2 text-right font-black text-rose-700 text-sm tabular-nums border-r border-slate-200">
             ${app.formatCurrency(totalAmount)}
           </td>
-          <td class="px-4 py-2 text-right text-slate-400 font-bold text-xs no-print">—</td>
+          <td class="px-4 py-2 text-right text-slate-400 font-bold text-sm no-print">—</td>
         </tr>
       `;
     }
@@ -1125,6 +1138,12 @@ const Expenses = {
           this.closeForm();
           app.showToast(`Expense of Rs. ${Math.round(amount).toLocaleString()} saved successfully!`, 'success');
           await this.loadData();
+          if (window.Reports && typeof Reports.loadTabContent === 'function') {
+            Reports.loadTabContent();
+          }
+          if (window.Dashboard && typeof Dashboard.loadStats === 'function') {
+            Dashboard.loadStats();
+          }
         } catch(err) {
           console.error(err);
           app.showAlert({ title: 'Error', message: err.message || 'Failed to save expense.' });
@@ -1149,6 +1168,12 @@ const Expenses = {
             app.showLoading();
             await window.api.deleteExpense(id);
             await this.loadData();
+            if (window.Reports && typeof Reports.loadTabContent === 'function') {
+              Reports.loadTabContent();
+            }
+            if (window.Dashboard && typeof Dashboard.loadStats === 'function') {
+              Dashboard.loadStats();
+            }
             app.hideLoading();
           }
         });

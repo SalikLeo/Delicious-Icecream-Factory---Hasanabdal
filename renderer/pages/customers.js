@@ -6,32 +6,46 @@ window.Customers = {
   activeLedger: null,
   filterType: 'all', // 'all' | 'due' | 'zero'
   searchQuery: '',
+  txTransactions: [],
+  txFilteredTransactions: [],
+  txSearchQuery: '',
+  txShopFilter: '',
+  txTypeFilter: '',
+  txDateFrom: '',
+  txDateTo: '',
+  txPeriodType: 'all', // 'day' | 'month' | 'year' | 'custom' | 'all'
+  txSelectedDate: '',
+  txSelectedYear: new Date().getFullYear(),
+  txStartDate: '',
+  txEndDate: '',
 
   async render(container) {
     this.container = container;
     
     container.innerHTML = `
-      <div class="h-full flex flex-col gap-3.5 w-full overflow-hidden">
+      <div id="customers-khata-view" class="h-full flex flex-col gap-3.5 w-full overflow-hidden">
         
-        <!-- Header -->
-        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shrink-0">
-          <div class="flex items-center gap-3">
-            <div class="w-11 h-11 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-600 flex items-center justify-center shrink-0 shadow-2xs">
-              <i data-lucide="user-check" class="w-6 h-6"></i>
+        <!-- Header Banner -->
+        <div class="bg-gradient-to-r from-amber-950 via-slate-900 to-slate-900 text-white p-4 px-5 rounded-2xl shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border border-amber-800/40 shrink-0 no-print">
+          <div>
+            <div class="flex items-center gap-2 mb-1">
+              <span class="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono text-[11px] font-black border border-amber-500/30">SALESMEN</span>
+              <h2 class="text-2xl font-black tracking-tight text-white">Salesmen &amp; Khata Accounts</h2>
             </div>
-            <div>
-              <h2 class="text-xl md:text-2xl font-black text-slate-900 tracking-tight">Salesmen &amp; Khata Accounts</h2>
-              <p class="text-xs text-slate-500 font-medium">Manage salesmen profiles, track credit balances, collect cash payments, and print A5 ledger statements.</p>
-            </div>
+            <p class="text-xs text-slate-300 font-medium">Manage salesmen profiles, track credit balances, collect cash payments, and print A5 ledger statements.</p>
           </div>
 
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
+            <button type="button" onclick="Customers.showTransactionsView()"
+                    class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95" title="View All Salesmen Transactions Table">
+              <i data-lucide="receipt" class="w-4 h-4 text-amber-600"></i> Transactions
+            </button>
             <button type="button" onclick="Customers.printSalesmenBalancesList()"
-                    class="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95" title="Print Salesmen Balances & Khata Summary">
+                    class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95" title="Print Salesmen Balances & Khata Summary">
               <i data-lucide="printer" class="w-4 h-4 text-slate-600"></i> Print
             </button>
             <button type="button" onclick="Customers.openShopModal()"
-                    class="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95">
+                    class="px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95">
               <i data-lucide="plus" class="w-4 h-4"></i> Add New Salesman
             </button>
           </div>
@@ -48,19 +62,19 @@ window.Customers = {
           <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
             <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Total Balance</p>
             <h3 class="text-2xl font-black text-rose-600 mt-1" id="shop-stat-due">Rs. 0</h3>
-            <p class="text-xs font-semibold text-rose-600 mt-1">To collect from salesmen</p>
+            <p class="text-xs font-semibold text-rose-600 mt-1" id="shop-stat-due-today">Today: Rs. 0</p>
+          </div>
+
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+            <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Paid Amount</p>
+            <h3 class="text-2xl font-black text-emerald-600 mt-1" id="shop-stat-paid">Rs. 0</h3>
+            <p class="text-xs font-semibold text-emerald-600 mt-1" id="shop-stat-paid-today">Today: Rs. 0</p>
           </div>
 
           <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
             <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">To Collect</p>
             <h3 class="text-2xl font-black text-amber-600 mt-1" id="shop-stat-pending-shops">0</h3>
             <p class="text-xs font-semibold text-amber-600 mt-1">Salesmen with balance</p>
-          </div>
-
-          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-            <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Zero Balance</p>
-            <h3 class="text-2xl font-black text-emerald-700 mt-1" id="shop-stat-clean-shops">0</h3>
-            <p class="text-xs font-semibold text-emerald-600 mt-1">Fully cleared</p>
           </div>
         </div>
 
@@ -114,6 +128,9 @@ window.Customers = {
         </div>
 
       </div>
+
+      <!-- Full-Page Salesmen Transactions Ledger (Table View) -->
+      <div id="customers-transactions-view" class="h-full flex flex-col gap-3.5 w-full overflow-hidden hidden"></div>
 
       <!-- Shop Add/Edit Modal -->
       <div id="shop-edit-modal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center z-[1200] p-4 cursor-pointer" onclick="if(event.target === this) Customers.closeShopModal()">
@@ -225,10 +242,15 @@ window.Customers = {
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label class="block text-[11px] font-black uppercase text-slate-500 mb-1">Payment Method</label>
-                <select id="pf-method" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none">
+                <select id="pf-method" onchange="Customers.onPaymentMethodChange(this.value)" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none">
                   <option value="Cash">💵 Cash</option>
                   <option value="Online">💳 Online</option>
+                  <option value="Split">🔀 Both (Cash + Online)</option>
                 </select>
+                <div id="pf-split-wrap" class="hidden grid-cols-2 gap-1.5 mt-1.5">
+                  <input type="number" min="0" step="any" id="pf-split-cash" placeholder="Cash Rs." oninput="Customers.syncSplitPayment('cash')" class="w-full px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-900 outline-none">
+                  <input type="number" min="0" step="any" id="pf-split-online" placeholder="Online Rs." oninput="Customers.syncSplitPayment('online')" class="w-full px-2 py-1 bg-indigo-50/60 border border-indigo-300 rounded-lg text-xs font-bold text-indigo-950 outline-none">
+                </div>
               </div>
               <div>
                 <label class="block text-[11px] font-black uppercase text-slate-500 mb-1">Receipt Date &amp; Time</label>
@@ -273,9 +295,11 @@ window.Customers = {
       if (!this.selectedShopId && this.shops.length > 0) {
         this.selectedShopId = this.shops[0].id;
       }
-      this.applyFilters();
     } catch (e) {
       console.error('Failed to load shops:', e);
+      this.shops = [];
+    } finally {
+      this.applyFilters();
     }
   },
 
@@ -335,28 +359,35 @@ window.Customers = {
 
   updateKPIs() {
     let totalDue = 0;
+    let totalDueToday = 0;
+    let totalPaid = 0;
+    let totalPaidToday = 0;
     let pendingShops = 0;
-    let cleanShops = 0;
 
     this.shops.forEach(s => {
       const bal = Number(s.amount) || 0;
       if (bal > 0) {
         totalDue += bal;
         pendingShops++;
-      } else {
-        cleanShops++;
       }
+      totalDueToday += (Number(s.today_balance) || 0);
+      totalPaid += (Number(s.total_paid) || 0);
+      totalPaidToday += (Number(s.today_paid) || 0);
     });
 
     const cntEl = document.getElementById('shop-stat-count');
     const dueEl = document.getElementById('shop-stat-due');
+    const dueTodayEl = document.getElementById('shop-stat-due-today');
+    const paidEl = document.getElementById('shop-stat-paid');
+    const paidTodayEl = document.getElementById('shop-stat-paid-today');
     const pendEl = document.getElementById('shop-stat-pending-shops');
-    const cleanEl = document.getElementById('shop-stat-clean-shops');
 
     if (cntEl) cntEl.textContent = `${this.shops.length} Salesmen`;
     if (dueEl) dueEl.textContent = `Rs. ${Math.round(totalDue).toLocaleString()}`;
+    if (dueTodayEl) dueTodayEl.textContent = `Today: Rs. ${Math.round(totalDueToday).toLocaleString()}`;
+    if (paidEl) paidEl.textContent = `Rs. ${Math.round(totalPaid).toLocaleString()}`;
+    if (paidTodayEl) paidTodayEl.textContent = `Today: Rs. ${Math.round(totalPaidToday).toLocaleString()}`;
     if (pendEl) pendEl.textContent = `${pendingShops} Salesmen`;
-    if (cleanEl) cleanEl.textContent = `${cleanShops} Salesmen`;
   },
 
   renderShopsList() {
@@ -391,7 +422,7 @@ window.Customers = {
              class="relative py-2.5 px-3 transition-all cursor-pointer flex items-center justify-between gap-3 border-b border-slate-100 ${isSelected ? 'bg-amber-500/10 font-bold' : 'hover:bg-slate-50'}">
           ${isSelected ? '<span class="absolute left-0 top-0 bottom-0 w-1 bg-amber-500 rounded-r shadow-xs"></span>' : ''}
           <div class="min-w-0 flex-1">
-            <h4 class="font-black text-xs text-slate-900 truncate">${s.name}</h4>
+            <h4 class="font-black text-sm text-slate-950 tracking-tight truncate">${s.name}</h4>
             <div class="text-[10px] text-slate-500 font-medium flex items-center gap-1.5 mt-0.5 leading-tight">
               <span>${s.address || s.city || 'Salesman'}</span>
               ${s.phone ? `<span>•</span><span class="font-mono text-slate-400">${window.app && app.formatPhone ? app.formatPhone(s.phone) : s.phone}</span>` : ''}
@@ -480,7 +511,7 @@ window.Customers = {
       <div class="p-4 bg-slate-50/90 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 shrink-0">
         <div>
           <div class="flex items-center gap-2">
-            <h3 class="font-black text-base text-slate-900">${shop.name}</h3>
+            <h3 class="font-black text-lg text-slate-950 tracking-tight">${shop.name}</h3>
             <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${currentBal > 0 ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}">
               ${currentBal > 0 ? 'Khata Due' : 'Balance Settled'}
             </span>
@@ -531,16 +562,16 @@ window.Customers = {
       <!-- Ledger Transactions Table -->
       <div class="flex-1 overflow-y-auto custom-scrollbar min-h-0">
         <table class="w-full text-left text-xs border-collapse border border-slate-200">
-          <thead class="bg-slate-100/70 text-[10px] font-black uppercase text-slate-500 border-b border-slate-200 sticky top-0 z-10">
-            <tr>
-              <th class="py-2 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
-              <th class="py-2 px-3 border-r border-slate-200 whitespace-nowrap min-w-[95px]">Date</th>
-              <th class="py-2 px-3 border-r border-slate-200">Invoice #</th>
-              <th class="py-2 px-3 border-r border-slate-200">Description</th>
-              <th class="py-2 px-2 text-center border-r border-slate-200">Cartons</th>
-              <th class="py-2 px-3 text-right border-r border-slate-200">Billed</th>
-              <th class="py-2 px-3 text-right border-r border-slate-200">Paid</th>
-              <th class="py-2 px-3 text-center">Action</th>
+          <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+            <tr class="bg-amber-100 border-b-2 border-amber-300">
+              <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 whitespace-nowrap min-w-[95px] text-amber-950 font-black">Date</th>
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Invoice #</th>
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Description</th>
+              <th class="bg-amber-100 py-2.5 px-2 text-center border-r border-amber-200 text-amber-950 font-black">Cartons</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Billed</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Paid</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-center text-amber-950 font-black">Action</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100 font-semibold text-slate-700">
@@ -588,7 +619,7 @@ window.Customers = {
                         </button>
                         <button type="button" onclick="Proposals.openEditDeliveryModal(${e.id})"
                                 class="w-7 h-7 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs"
-                                title="Edit Delivery Order Details">
+                                title="Edit Sale Order (Open in Sale Tab)">
                           <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
                         </button>
                         <button type="button" onclick="Proposals.deleteDeliveryOrder(${e.id}, '${e.invoice_no}')"
@@ -774,8 +805,9 @@ window.Customers = {
             app.showLoading();
             await window.api.deleteShop(id);
             this.selectedShopId = null;
+            this.activeLedger = null;
             await this.loadData();
-            app.showAlert({ title: 'Deleted', message: `Shop "${name}" removed.` });
+            this.renderShopDetail();
           } catch(e) {
             app.showAlert({ title: 'Error', message: e.message });
           } finally {
@@ -886,6 +918,40 @@ window.Customers = {
     }
   },
 
+  onPaymentMethodChange(val) {
+    const wrap = document.getElementById('pf-split-wrap');
+    if (!wrap) return;
+    if (val === 'Split') {
+      wrap.classList.remove('hidden');
+      wrap.classList.add('grid');
+      const total = Math.max(0, Number(document.getElementById('pf-amount')?.value) || 0);
+      const cInp = document.getElementById('pf-split-cash');
+      const oInp = document.getElementById('pf-split-online');
+      if (cInp && oInp) {
+        cInp.value = total || '';
+        oInp.value = '';
+      }
+    } else {
+      wrap.classList.add('hidden');
+      wrap.classList.remove('grid');
+    }
+  },
+
+  syncSplitPayment(source = 'online') {
+    const total = Math.max(0, Number(document.getElementById('pf-amount')?.value) || 0);
+    const cInp = document.getElementById('pf-split-cash');
+    const oInp = document.getElementById('pf-split-online');
+    if (source === 'online') {
+      let o = Math.max(0, Number(oInp?.value) || 0);
+      if (o > total) { o = total; if (oInp) oInp.value = o || ''; }
+      if (cInp) cInp.value = Math.max(0, total - o) || '';
+    } else {
+      let c = Math.max(0, Number(cInp?.value) || 0);
+      if (c > total) { c = total; if (cInp) cInp.value = c || ''; }
+      if (oInp) oInp.value = Math.max(0, total - c) || '';
+    }
+  },
+
   closePaymentModal() {
     const modal = document.getElementById('shop-payment-modal');
     if (modal) {
@@ -920,7 +986,16 @@ window.Customers = {
         return;
       }
 
-      const paymentMethod = document.getElementById('pf-method')?.value || 'Cash';
+      const rawMethod = document.getElementById('pf-method')?.value || 'Cash';
+      let paymentMethod = rawMethod;
+      if (rawMethod === 'Split') {
+        const c = Math.round(Number(document.getElementById('pf-split-cash')?.value) || 0);
+        const o = Math.round(Number(document.getElementById('pf-split-online')?.value) || 0);
+        if (c > 0 && o > 0) paymentMethod = `Cash: ${c.toLocaleString()} + Online: ${o.toLocaleString()}`;
+        else if (o > 0) paymentMethod = 'Online';
+        else if (c > 0) paymentMethod = 'Cash';
+        else paymentMethod = 'Cash + Online';
+      }
       const date = document.getElementById('pf-date')?.value || new Date().toISOString().split('T')[0];
       const notes = document.getElementById('pf-notes')?.value || '';
       const newBal = Math.max(0, currentBalance - amount);
@@ -1093,22 +1168,49 @@ window.Customers = {
     app.showA5Preview(html, `Khata Statement - ${shop.name}`);
   },
 
-  async printPaymentReceipt(paymentId) {
-    // Look up in ledger
-    const shop = this.shops.find(s => s.id === this.selectedShopId);
-    const ledger = this.activeLedger || await window.api.getShopLedger(shop.id);
-    const entry = ledger?.entries?.find(e => e.id === paymentId && e.record_type === 'payment');
-    if (!entry) return;
+  async printPaymentReceipt(paymentId, shopId = null) {
+    let paymentData = null;
 
-    this.printPaymentVoucherReceipt({
-      receipt_no: entry.invoice_no,
-      date: entry.date,
-      shop_name: shop.name,
-      amount_paid: entry.received_amount,
-      payment_method: entry.payment_method || 'Cash',
-      notes: entry.notes || '',
-      new_balance: shop.amount || 0
-    });
+    if (window.api && window.api.getShopPayment) {
+      try {
+        const fullPay = await window.api.getShopPayment(paymentId);
+        if (fullPay) {
+          paymentData = {
+            receipt_no: fullPay.receipt_no || `REC-${fullPay.id}`,
+            date: fullPay.date,
+            created_at: fullPay.created_at,
+            shop_name: fullPay.shop_name || 'Salesman',
+            amount_paid: fullPay.amount,
+            payment_method: fullPay.payment_method || 'Cash',
+            notes: fullPay.notes || '',
+            new_balance: fullPay.shop_balance || 0
+          };
+        }
+      } catch (err) {
+        console.warn('Failed to load shop payment directly:', err);
+      }
+    }
+
+    if (!paymentData) {
+      const targetShopId = shopId || this.selectedShopId;
+      const shop = (this.shops || []).find(s => s.id === targetShopId);
+      const ledger = this.activeLedger || (shop ? await window.api.getShopLedger(shop.id) : null);
+      const entry = ledger?.entries?.find(e => e.id === paymentId && e.record_type === 'payment');
+      if (!entry) return;
+
+      paymentData = {
+        receipt_no: entry.invoice_no,
+        date: entry.date,
+        created_at: entry.created_at,
+        shop_name: shop ? shop.name : 'Salesman',
+        amount_paid: entry.received_amount,
+        payment_method: entry.payment_method || 'Cash',
+        notes: entry.notes || '',
+        new_balance: shop ? (shop.amount || 0) : 0
+      };
+    }
+
+    this.printPaymentVoucherReceipt(paymentData);
   },
 
   async printPaymentVoucherReceipt(data) {
@@ -1206,7 +1308,7 @@ window.Customers = {
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">Notes / Remarks</label>
           <input type="text" id="edit-shop-pay-notes" value="${pay.notes || ''}"
-                 placeholder="Collected by driver, cheque #, online transaction ID..."
+                 placeholder="Collected by driver, online transaction ID, notes..."
                  class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-emerald-500 bg-white">
         </div>
 
@@ -1416,5 +1518,692 @@ window.Customers = {
     `;
 
     app.showA5Preview(html, 'Salesmen Khata Balances Summary');
+  },
+
+  // =============================================================
+  // ALL SALESMEN TRANSACTIONS LEDGER (FULL PAGE TABLE VIEW)
+  // =============================================================
+  async showTransactionsView() {
+    const khataView = document.getElementById('customers-khata-view');
+    const txView = document.getElementById('customers-transactions-view');
+    if (!khataView || !txView) return;
+
+    khataView.classList.add('hidden');
+    txView.classList.remove('hidden');
+
+    const today = (window.app && typeof app.getTodayDate === 'function')
+      ? app.getTodayDate()
+      : (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+    if (!this.txSelectedDate) this.txSelectedDate = today;
+    if (!this.txStartDate) this.txStartDate = today;
+    if (!this.txEndDate) this.txEndDate = today;
+
+    this.renderTransactionsViewSkeleton();
+    await this.loadTransactions();
+  },
+
+  showKhataView() {
+    this.closeTransactionsView();
+  },
+
+  closeTransactionsView() {
+    const khataView = document.getElementById('customers-khata-view');
+    const txView = document.getElementById('customers-transactions-view');
+    if (!khataView || !txView) return;
+
+    txView.classList.add('hidden');
+    khataView.classList.remove('hidden');
+    if (window.lucide) lucide.createIcons();
+  },
+
+  async printReturnReceipt(returnId) {
+    if (!returnId) return;
+    if (window.ShopSales && typeof window.ShopSales.printReturnNote === 'function') {
+      await window.ShopSales.printReturnNote(returnId);
+    } else if (window.ReturnSales && typeof window.ReturnSales.printReturnVoucher === 'function') {
+      await window.ReturnSales.printReturnVoucher(returnId);
+    } else {
+      const ret = await window.api.getShopReturn(returnId);
+      if (!ret) return;
+      app.showToast(`Previewing Return Voucher #${ret.return_no || returnId}...`, 'info');
+    }
+  },
+
+  async loadTransactions() {
+    const txView = document.getElementById('customers-transactions-view');
+    if (!txView) return;
+
+    try {
+      this.txTransactions = await window.api.getAllSalesmanTransactions({
+        shopId: this.txShopFilter ? Number(this.txShopFilter) : undefined,
+        fromDate: this.txDateFrom || undefined,
+        toDate: this.txDateTo || undefined,
+        type: this.txTypeFilter || undefined
+      }) || [];
+    } catch (e) {
+      console.error('Failed to load salesman transactions:', e);
+      this.txTransactions = [];
+    }
+
+    this.applyTxFilters();
+  },
+
+  setTxPeriod(period) {
+    this.txPeriodType = period;
+    const today = (window.app && typeof app.getTodayDate === 'function')
+      ? app.getTodayDate()
+      : (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+
+    if (period === 'day') {
+      if (!this.txSelectedDate) this.txSelectedDate = today;
+      this.txDateFrom = this.txSelectedDate;
+      this.txDateTo = this.txSelectedDate;
+    } else if (period === 'month') {
+      if (!this.txSelectedDate) this.txSelectedDate = today;
+      const ym = this.txSelectedDate.slice(0, 7);
+      this.txDateFrom = `${ym}-01`;
+      this.txDateTo = `${ym}-31`;
+    } else if (period === 'year') {
+      if (!this.txSelectedYear) this.txSelectedYear = new Date().getFullYear();
+      this.txDateFrom = `${this.txSelectedYear}-01-01`;
+      this.txDateTo = `${this.txSelectedYear}-12-31`;
+    } else if (period === 'custom') {
+      if (!this.txStartDate) this.txStartDate = today;
+      if (!this.txEndDate) this.txEndDate = today;
+      this.txDateFrom = this.txStartDate;
+      this.txDateTo = this.txEndDate;
+    } else if (period === 'all') {
+      this.txDateFrom = '';
+      this.txDateTo = '';
+    }
+
+    // Update pill tabs active styling
+    ['day', 'month', 'year', 'custom', 'all'].forEach(p => {
+      const btn = document.getElementById(`cust-tx-tab-${p}`);
+      if (btn) {
+        if (p === period) {
+          btn.className = 'px-3 py-1 text-xs rounded-lg cursor-pointer transition-all bg-white text-slate-950 shadow-xs border border-slate-200/80 font-black';
+        } else {
+          btn.className = 'px-3 py-1 text-xs rounded-lg cursor-pointer transition-all text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60';
+        }
+      }
+    });
+
+    const pickerWrap = document.getElementById('cust-tx-date-picker-wrap');
+    if (pickerWrap) {
+      pickerWrap.innerHTML = this.renderTxDatePickerHtml();
+      if (window.lucide) lucide.createIcons({ root: pickerWrap });
+    }
+
+    this.updateTxResetButton();
+    this.loadTransactions();
+  },
+
+  renderTxDatePickerHtml() {
+    if (this.txPeriodType === 'all') return '';
+
+    if (this.txPeriodType === 'custom') {
+      return `
+        <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-300 px-2.5 py-1 rounded-xl h-[34px]">
+          <span class="text-[10px] font-black uppercase text-slate-600">From</span>
+          <input type="date" id="cust-tx-start-date" value="${this.txStartDate || this.txSelectedDate || ''}" 
+                 onchange="Customers.onTxCustomDateChange('start', this.value)"
+                 oninput="Customers.onTxCustomDateChange('start', this.value)"
+                 class="bg-transparent text-xs font-bold text-slate-900 outline-none cursor-pointer font-mono">
+          <span class="text-[10px] font-black uppercase text-slate-600">To</span>
+          <input type="date" id="cust-tx-end-date" value="${this.txEndDate || this.txSelectedDate || ''}" 
+                 onchange="Customers.onTxCustomDateChange('end', this.value)"
+                 oninput="Customers.onTxCustomDateChange('end', this.value)"
+                 class="bg-transparent text-xs font-bold text-slate-900 outline-none cursor-pointer font-mono">
+        </div>
+      `;
+    }
+
+    if (this.txPeriodType === 'year') {
+      const curYear = new Date().getFullYear();
+      const years = [curYear, curYear - 1, curYear - 2, curYear + 1];
+      return `
+        <select id="cust-tx-date-input" onchange="Customers.onTxDateChange(this.value)" oninput="Customers.onTxDateChange(this.value)"
+                class="px-3 py-1 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none cursor-pointer h-[34px]">
+          ${years.map(y => `<option value="${y}" ${String(this.txSelectedYear) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
+        </select>
+      `;
+    }
+
+    if (this.txPeriodType === 'month') {
+      const ym = (this.txSelectedDate || '').slice(0, 7) || new Date().toISOString().slice(0, 7);
+      return `
+        <input type="month" id="cust-tx-date-input" value="${ym}"
+               onchange="Customers.onTxDateChange(this.value)"
+               oninput="Customers.onTxDateChange(this.value)"
+               class="px-2.5 py-1 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none cursor-pointer font-mono h-[34px]">
+      `;
+    }
+
+    // day
+    const curDate = this.txSelectedDate || (window.app && typeof app.getTodayDate === 'function' ? app.getTodayDate() : new Date().toISOString().slice(0, 10));
+    return `
+      <input type="date" id="cust-tx-date-input" value="${curDate}"
+             onchange="Customers.onTxDateChange(this.value)"
+             oninput="Customers.onTxDateChange(this.value)"
+             class="px-2.5 py-1 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none cursor-pointer font-mono h-[34px]">
+    `;
+  },
+
+  onTxDateChange(val) {
+    if (!val) return;
+    if (this.txPeriodType === 'year') {
+      this.txSelectedYear = Number(val);
+      this.txDateFrom = `${this.txSelectedYear}-01-01`;
+      this.txDateTo = `${this.txSelectedYear}-12-31`;
+    } else if (this.txPeriodType === 'month') {
+      this.txSelectedDate = `${val}-01`;
+      this.txDateFrom = `${val}-01`;
+      this.txDateTo = `${val}-31`;
+    } else {
+      this.txSelectedDate = val;
+      this.txDateFrom = val;
+      this.txDateTo = val;
+    }
+    this.updateTxResetButton();
+    this.loadTransactions();
+  },
+
+  onTxCustomDateChange(type, val) {
+    if (!val) return;
+    if (type === 'start') {
+      this.txStartDate = val;
+      this.txDateFrom = val;
+    }
+    if (type === 'end') {
+      this.txEndDate = val;
+      this.txDateTo = val;
+    }
+    this.updateTxResetButton();
+    this.loadTransactions();
+  },
+
+  isTxFilteredFromCurrent() {
+    return this.txPeriodType !== 'all';
+  },
+
+  resetTxToCurrent() {
+    this.setTxPeriod('all');
+  },
+
+  updateTxResetButton() {
+    const resetWrap = document.getElementById('cust-tx-reset-filter-wrap');
+    if (resetWrap) {
+      resetWrap.innerHTML = this.isTxFilteredFromCurrent() ? `
+        <button type="button" onclick="Customers.resetTxToCurrent()" 
+                class="w-8 h-8 rounded-xl flex items-center justify-center bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 hover:border-rose-300 shadow-2xs transition-all cursor-pointer active:scale-95" 
+                title="Reset period to All">
+          <i data-lucide="x" class="w-4 h-4 stroke-[2.5]"></i>
+        </button>
+      ` : '';
+      if (window.lucide) lucide.createIcons({ root: resetWrap });
+    }
+  },
+
+  onTxSearch(val) {
+    this.txSearchQuery = (val || '').toLowerCase().trim();
+    this.applyTxFilters();
+  },
+
+  onTxShopChange(val) {
+    this.txShopFilter = val;
+    this.loadTransactions();
+  },
+
+  onTxTypeChange(val) {
+    this.txTypeFilter = val;
+    this.loadTransactions();
+  },
+
+  applyTxFilters() {
+    let list = this.txTransactions || [];
+    if (this.txSearchQuery) {
+      const q = this.txSearchQuery;
+      list = list.filter(t => 
+        (t.shop_name || '').toLowerCase().includes(q) ||
+        (t.invoice_no || '').toLowerCase().includes(q) ||
+        (t.notes || '').toLowerCase().includes(q) ||
+        (t.payment_method || '').toLowerCase().includes(q) ||
+        (t.car_number || '').toLowerCase().includes(q) ||
+        (t.driver_name || '').toLowerCase().includes(q)
+      );
+    }
+    this.txFilteredTransactions = list;
+    this.renderTxTable();
+    this.updateTxKPIs();
+  },
+
+  renderTransactionsViewSkeleton() {
+    const txView = document.getElementById('customers-transactions-view');
+    if (!txView) return;
+
+    const shopOptions = (this.shops || []).map(s => 
+      `<option value="${s.id}" ${String(this.txShopFilter) === String(s.id) ? 'selected' : ''}>${s.name}</option>`
+    ).join('');
+
+    txView.innerHTML = `
+      <!-- Header Banner -->
+      <div class="bg-gradient-to-r from-amber-950 via-slate-900 to-slate-900 text-white p-4 px-5 rounded-2xl shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border border-amber-800/40 shrink-0 no-print">
+        <div>
+          <div class="flex items-center gap-2 mb-1">
+            <span class="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono text-[11px] font-black border border-amber-500/30">TRANSACTIONS</span>
+            <h2 class="text-2xl font-black tracking-tight text-white">Salesmen Transactions Ledger</h2>
+          </div>
+          <p class="text-xs text-slate-300 font-medium">Complete record of shop sales, vehicle deliveries, returns, and collection receipts.</p>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+          <button type="button" onclick="Customers.closeTransactionsView()"
+                  class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 shadow-xs transition-all flex items-center gap-2 cursor-pointer active:scale-95" title="Return to Salesmen Khata">
+            <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i> Back to Khata
+          </button>
+          <button type="button" onclick="Customers.printTransactionsReport()"
+                  class="px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95">
+            <i data-lucide="printer" class="w-4 h-4 text-slate-950"></i> Print Transactions
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Summary Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 shrink-0">
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
+          <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Total Transactions</p>
+          <h3 class="text-2xl font-black text-slate-900 mt-1" id="cust-tx-stat-count">0</h3>
+          <p class="text-xs font-semibold text-slate-500 mt-0.5">Entries recorded</p>
+        </div>
+
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
+          <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Total Sales / Bills</p>
+          <h3 class="text-2xl font-black text-rose-600 mt-1" id="cust-tx-stat-sales">Rs. 0</h3>
+          <p class="text-xs font-semibold text-rose-600 mt-0.5">Dispatched delivery value</p>
+        </div>
+
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
+          <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Total Collected (Cash)</p>
+          <h3 class="text-2xl font-black text-emerald-600 mt-1" id="cust-tx-stat-collected">Rs. 0</h3>
+          <p class="text-xs font-semibold text-emerald-600 mt-0.5">Sales &amp; recovery cash</p>
+        </div>
+
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
+          <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Net Outstanding</p>
+          <h3 class="text-2xl font-black text-amber-600 mt-1" id="cust-tx-stat-balance">Rs. 0</h3>
+          <p class="text-xs font-semibold text-amber-600 mt-0.5">Sales minus collected</p>
+        </div>
+      </div>
+
+      <!-- Filter Controls Bar -->
+      <div class="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-2.5 flex-1 min-w-[280px]">
+          <div class="relative flex-1">
+            <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+            <input type="text" id="cust-tx-search" value="${this.txSearchQuery || ''}" oninput="Customers.onTxSearch(this.value)"
+                   placeholder="Search invoice #, salesman, vehicle, notes..."
+                   class="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-amber-400">
+          </div>
+
+          <select id="cust-tx-shop-filter" onchange="Customers.onTxShopChange(this.value)"
+                  class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:bg-white focus:border-amber-400">
+            <option value="">All Salesmen</option>
+            ${shopOptions}
+          </select>
+
+          <select id="cust-tx-type-filter" onchange="Customers.onTxTypeChange(this.value)"
+                  class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:bg-white focus:border-amber-400">
+            <option value="" ${!this.txTypeFilter ? 'selected' : ''}>All Types</option>
+            <option value="delivery" ${this.txTypeFilter === 'delivery' ? 'selected' : ''}>Deliveries Only</option>
+            <option value="payment" ${this.txTypeFilter === 'payment' ? 'selected' : ''}>Payments Only</option>
+            <option value="return" ${this.txTypeFilter === 'return' ? 'selected' : ''}>Returns Only</option>
+          </select>
+        </div>
+
+        <!-- Uniform Time Period Filter & Date Pickers -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="flex bg-slate-200/70 p-0.5 rounded-xl border border-slate-300/70 h-[34px] items-center shadow-inner">
+            <button type="button" id="cust-tx-tab-day" onclick="Customers.setTxPeriod('day')" 
+                    class="px-3 py-1 text-xs rounded-lg cursor-pointer transition-all ${this.txPeriodType === 'day' ? 'bg-white text-slate-950 shadow-xs border border-slate-200/80 font-black' : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">Daily</button>
+            <button type="button" id="cust-tx-tab-month" onclick="Customers.setTxPeriod('month')" 
+                    class="px-3 py-1 text-xs rounded-lg cursor-pointer transition-all ${this.txPeriodType === 'month' ? 'bg-white text-slate-950 shadow-xs border border-slate-200/80 font-black' : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">Monthly</button>
+            <button type="button" id="cust-tx-tab-year" onclick="Customers.setTxPeriod('year')" 
+                    class="px-3 py-1 text-xs rounded-lg cursor-pointer transition-all ${this.txPeriodType === 'year' ? 'bg-white text-slate-950 shadow-xs border border-slate-200/80 font-black' : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">Annual</button>
+            <button type="button" id="cust-tx-tab-custom" onclick="Customers.setTxPeriod('custom')" 
+                    class="px-3 py-1 text-xs rounded-lg cursor-pointer transition-all ${this.txPeriodType === 'custom' ? 'bg-white text-slate-950 shadow-xs border border-slate-200/80 font-black' : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">Custom Range</button>
+            <button type="button" id="cust-tx-tab-all" onclick="Customers.setTxPeriod('all')" 
+                    class="px-3 py-1 text-xs rounded-lg cursor-pointer transition-all ${this.txPeriodType === 'all' ? 'bg-white text-slate-950 shadow-xs border border-slate-200/80 font-black' : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">All</button>
+          </div>
+
+          <div id="cust-tx-date-picker-wrap">
+            ${this.renderTxDatePickerHtml()}
+          </div>
+
+          <div id="cust-tx-reset-filter-wrap">
+            ${this.isTxFilteredFromCurrent() ? `
+              <button type="button" onclick="Customers.resetTxToCurrent()" 
+                      class="w-8 h-8 rounded-xl flex items-center justify-center bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 hover:border-rose-300 shadow-2xs transition-all cursor-pointer active:scale-95" 
+                      title="Reset period to All">
+                <i data-lucide="x" class="w-4 h-4 stroke-[2.5]"></i>
+              </button>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+
+      <!-- Transactions Table Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="flex-1 overflow-y-auto custom-scrollbar" id="cust-tx-table-container">
+          <!-- Injected by renderTxTable() -->
+        </div>
+
+        <!-- Sticky Table Footer with Totals -->
+        <div id="cust-tx-table-footer" class="p-3 bg-slate-50 border-t border-slate-200 shrink-0 flex items-center justify-between text-xs font-bold text-slate-700">
+        </div>
+      </div>
+    `;
+
+    if (window.lucide) lucide.createIcons();
+  },
+
+  renderTxTable() {
+    const container = document.getElementById('cust-tx-table-container');
+    const footer = document.getElementById('cust-tx-table-footer');
+    if (!container) return;
+
+    const list = this.txFilteredTransactions || [];
+
+    if (list.length === 0) {
+      container.innerHTML = `
+        <div class="h-full flex flex-col items-center justify-center p-12 text-center text-slate-400">
+          <i data-lucide="receipt" class="w-12 h-12 opacity-30 mb-2"></i>
+          <h4 class="font-black text-slate-700 text-sm">No transactions found</h4>
+          <p class="text-xs text-slate-500 mt-1">Try clearing your search query or selecting a different date range.</p>
+        </div>
+      `;
+      if (footer) footer.innerHTML = '<span>0 records found</span>';
+      if (window.lucide) lucide.createIcons();
+      return;
+    }
+
+    let totalBills = 0;
+    let totalCollected = 0;
+
+    const rows = list.map((tx, idx) => {
+      const isDelivery = tx.record_type === 'delivery';
+      const isPayment = tx.record_type === 'payment';
+      const isReturn = tx.record_type === 'return';
+
+      const bill = Number(tx.total_amount) || 0;
+      const collected = isReturn ? (Number(tx.refund_amount) || 0) : (Number(tx.received_amount) || 0);
+
+      if (isDelivery) totalBills += bill;
+      if (isPayment || isDelivery) totalCollected += (Number(tx.received_amount) || 0);
+      if (isReturn) totalBills -= (Number(tx.refund_amount) || 0);
+
+      const dateStr = (typeof app !== 'undefined' && app.formatDateTime) 
+        ? app.formatDateTime(tx.date, tx.created_at) 
+        : (tx.date || '');
+
+      let typeBadge = '';
+      let invBadge = '';
+      let actionBtn = '';
+
+      if (isDelivery) {
+        typeBadge = `<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-black uppercase tracking-wider whitespace-nowrap">Sale Delivery</span>`;
+        invBadge = `<span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200 font-mono font-black text-xs whitespace-nowrap">${tx.invoice_no}</span>`;
+        actionBtn = `<button type="button" onclick="if(window.ShopSales && ShopSales.printDeliveryInvoice) ShopSales.printDeliveryInvoice(${tx.id})"
+                             class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs mx-auto"
+                             title="Print Delivery Bill (A5)">
+                       <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                     </button>`;
+      } else if (isPayment) {
+        typeBadge = `<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-black uppercase tracking-wider whitespace-nowrap">Payment Cash</span>`;
+        invBadge = `<span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-900 border border-emerald-200 font-mono font-black text-xs whitespace-nowrap">${tx.invoice_no}</span>`;
+        actionBtn = `<button type="button" onclick="Customers.printPaymentReceipt(${tx.id}, ${tx.shop_id || 'null'})"
+                             class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs mx-auto"
+                             title="Print Payment Receipt (A5)">
+                       <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                     </button>`;
+      } else {
+        typeBadge = `<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200 text-[10px] font-black uppercase tracking-wider whitespace-nowrap">Return</span>`;
+        invBadge = `<span class="px-2 py-0.5 rounded-md bg-rose-50 text-rose-900 border border-rose-200 font-mono font-black text-xs whitespace-nowrap">${tx.invoice_no}</span>`;
+        actionBtn = `<button type="button" onclick="Customers.printReturnReceipt(${tx.id})"
+                             class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs mx-auto"
+                             title="Print Return Voucher">
+                       <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                     </button>`;
+      }
+
+      let desc = '';
+      if (isDelivery) {
+        const vehicle = [tx.driver_name, tx.car_number].filter(Boolean).join(' • ');
+        desc = `<div class="font-bold text-slate-800">${vehicle ? vehicle + ' — ' : ''}${tx.cartons_count || 0} ctns${tx.shopers_count > 0 ? ', ' + tx.shopers_count + ' shp' : ''}</div>`;
+      } else if (isPayment) {
+        desc = `<div class="font-bold text-slate-800">Direct Payment Collection</div>`;
+      } else {
+        desc = `<div class="font-bold text-slate-800">Product Return ${tx.cartons_count ? '(' + tx.cartons_count + ' ctns)' : ''}</div>`;
+      }
+      if (tx.notes) {
+        desc += `<div class="text-[10px] text-slate-500 truncate" title="${tx.notes}">${tx.notes}</div>`;
+      }
+
+      return `
+        <tr class="hover:bg-slate-50/80 transition-colors">
+          <td class="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-slate-600 text-xs tabular-nums">${idx + 1}</td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-xs font-bold text-slate-800 whitespace-nowrap">${dateStr}</td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-xs">
+            <div class="font-black text-slate-900">${tx.shop_name || '—'}</div>
+            ${tx.shop_phone ? `<div class="text-[10px] text-slate-500 font-medium">${tx.shop_phone}</div>` : ''}
+          </td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-center">${invBadge}</td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-center">${typeBadge}</td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-xs text-slate-700 max-w-[200px]">
+            ${desc}
+          </td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-right font-black text-slate-900 text-xs tabular-nums whitespace-nowrap">
+            ${isDelivery && bill > 0 ? `Rs. ${Math.round(bill).toLocaleString()}` : (isReturn ? `<span class="text-rose-600">-Rs. ${Math.round(tx.refund_amount || 0).toLocaleString()}</span>` : '<span class="text-slate-400 font-normal">—</span>')}
+          </td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-right font-black text-emerald-600 text-xs tabular-nums whitespace-nowrap">
+            ${collected > 0 ? `Rs. ${Math.round(collected).toLocaleString()}` : '<span class="text-slate-400 font-normal">—</span>'}
+          </td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-xs font-semibold text-slate-600 text-center whitespace-nowrap">
+            ${tx.payment_method || (isDelivery ? 'Credit' : 'Cash')}
+          </td>
+          <td class="py-2.5 px-2 text-center w-12">
+            ${actionBtn}
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    container.innerHTML = `
+      <table class="w-full text-left text-xs border-collapse border border-slate-200">
+        <thead class="sticky top-0 bg-slate-50 border-b border-slate-200 z-10">
+          <tr class="text-[10px] font-black uppercase text-slate-600">
+            <th class="py-2.5 px-3 border-r border-slate-200 w-10 text-center">#</th>
+            <th class="py-2.5 px-3 border-r border-slate-200 whitespace-nowrap">Date &amp; Time</th>
+            <th class="py-2.5 px-3 border-r border-slate-200">Salesman</th>
+            <th class="py-2.5 px-3 border-r border-slate-200 text-center whitespace-nowrap">Invoice #</th>
+            <th class="py-2.5 px-3 border-r border-slate-200 text-center">Type</th>
+            <th class="py-2.5 px-3 border-r border-slate-200">Details / Vehicle</th>
+            <th class="py-2.5 px-3 text-right border-r border-slate-200 whitespace-nowrap">Bill Amount</th>
+            <th class="py-2.5 px-3 text-right border-r border-slate-200 whitespace-nowrap">Collected</th>
+            <th class="py-2.5 px-3 text-center border-r border-slate-200 whitespace-nowrap">Method</th>
+            <th class="py-2.5 px-2 text-center w-12">Action</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100 font-semibold text-slate-700 bg-white">
+          ${rows}
+        </tbody>
+      </table>
+    `;
+
+    if (footer) {
+      footer.innerHTML = `
+        <div class="flex items-center gap-2 text-sm font-bold">
+          <span>Showing <strong class="text-slate-900">${list.length}</strong> transactions</span>
+        </div>
+        <div class="flex items-center gap-6 text-sm font-bold">
+          <span>Total Sales: <strong class="text-slate-900 font-black">Rs. ${Math.round(totalBills).toLocaleString()}</strong></span>
+          <span>Total Collected: <strong class="text-emerald-700 font-black">Rs. ${Math.round(totalCollected).toLocaleString()}</strong></span>
+          <span>Net Outstanding: <strong class="${totalBills - totalCollected >= 0 ? 'text-amber-700 font-black' : 'text-emerald-700 font-black'}">Rs. ${Math.round(totalBills - totalCollected).toLocaleString()}</strong></span>
+        </div>
+      `;
+    }
+
+    if (window.lucide) lucide.createIcons({ root: container });
+  },
+
+  updateTxKPIs() {
+    const list = this.txFilteredTransactions || [];
+    let totalBills = 0;
+    let totalCollected = 0;
+
+    list.forEach(t => {
+      if (t.record_type === 'delivery') {
+        totalBills += (Number(t.total_amount) || 0);
+        totalCollected += (Number(t.received_amount) || 0);
+      } else if (t.record_type === 'payment') {
+        totalCollected += (Number(t.received_amount) || 0);
+      } else if (t.record_type === 'return') {
+        totalBills -= (Number(t.refund_amount) || 0);
+      }
+    });
+
+    const cntEl = document.getElementById('cust-tx-stat-count');
+    const salesEl = document.getElementById('cust-tx-stat-sales');
+    const colEl = document.getElementById('cust-tx-stat-collected');
+    const balEl = document.getElementById('cust-tx-stat-balance');
+
+    if (cntEl) cntEl.textContent = `${list.length} Entries`;
+    if (salesEl) salesEl.textContent = `Rs. ${Math.round(totalBills).toLocaleString()}`;
+    if (colEl) colEl.textContent = `Rs. ${Math.round(totalCollected).toLocaleString()}`;
+    if (balEl) balEl.textContent = `Rs. ${Math.round(totalBills - totalCollected).toLocaleString()}`;
+  },
+
+  printTransactionsReport() {
+    const list = this.txFilteredTransactions || [];
+    if (list.length === 0) {
+      return app.showAlert({ title: 'No Transactions', message: 'There are no transactions in the current filter to print.' });
+    }
+
+    const settings = app.settings || {};
+    const company = settings.company_name || 'Delicious Superstar Foods';
+    const address = settings.company_address || '';
+    const phone = settings.company_phone || '';
+    const printDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const printTime = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+
+    let totalBills = 0;
+    let totalCollected = 0;
+
+    const rows = list.map((tx, idx) => {
+      const isDelivery = tx.record_type === 'delivery';
+      const isPayment = tx.record_type === 'payment';
+      const isReturn = tx.record_type === 'return';
+
+      const bill = Number(tx.total_amount) || 0;
+      const collected = isReturn ? (Number(tx.refund_amount) || 0) : (Number(tx.received_amount) || 0);
+
+      if (isDelivery) totalBills += bill;
+      if (isPayment || isDelivery) totalCollected += (Number(tx.received_amount) || 0);
+      if (isReturn) totalBills -= (Number(tx.refund_amount) || 0);
+
+      return `
+        <tr>
+          <td style="border: 1px solid #000; padding: 4.5px 4px; text-align: center; font-size: 9px; color: #000;">${idx + 1}</td>
+          <td style="border: 1px solid #000; padding: 4.5px 5px; font-size: 8.5px; font-weight: 700; color: #000; white-space: nowrap;">
+            ${(typeof app !== 'undefined' && app.formatDateTime) ? app.formatDateTime(tx.date, tx.created_at) : (tx.date || '')}
+          </td>
+          <td style="border: 1px solid #000; padding: 4.5px 6px; font-size: 9.5px; font-weight: 800; color: #000;">
+            ${tx.shop_name || '—'}
+          </td>
+          <td style="border: 1px solid #000; padding: 4.5px 5px; text-align: center; font-size: 8.5px; font-family: monospace; font-weight: 700; color: #000;">
+            ${tx.invoice_no || ''}
+          </td>
+          <td style="border: 1px solid #000; padding: 4.5px 5px; text-align: center; font-size: 8px; font-weight: 800; text-transform: uppercase; color: #000;">
+            ${isDelivery ? 'Delivery' : (isPayment ? 'Payment' : 'Return')}
+          </td>
+          <td style="border: 1px solid #000; padding: 4.5px 5px; font-size: 8.5px; color: #000;">
+            ${tx.driver_name ? tx.driver_name + ' • ' : ''}${tx.car_number || ''} ${tx.notes ? '• ' + tx.notes : ''}
+          </td>
+          <td style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; font-size: 9px; font-weight: 700; color: #000; white-space: nowrap;">
+            ${isDelivery && bill > 0 ? 'Rs. ' + Math.round(bill).toLocaleString() : (isReturn ? '-Rs. ' + Math.round(tx.refund_amount || 0).toLocaleString() : '-')}
+          </td>
+          <td style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; font-size: 9px; font-weight: 700; color: #000; white-space: nowrap;">
+            ${collected > 0 ? 'Rs. ' + Math.round(collected).toLocaleString() : '-'}
+          </td>
+          <td style="border: 1px solid #000; padding: 4.5px 5px; text-align: center; font-size: 8px; font-weight: 600; color: #000;">
+            ${tx.payment_method || (isDelivery ? 'Credit' : 'Cash')}
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    const html = `
+      <div class="receipt-a5" style="width: 100%; max-width: 148mm; margin: 0 auto; padding: 6px 8px 0 8px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #000; background: #fff; box-sizing: border-box; line-height: 1.35;">
+        <div style="text-align: center; border-bottom: 2px solid #000; padding-bottom: 5px; margin-bottom: 6px;">
+          <h1 style="font-size: 17px; font-weight: 800; text-transform: uppercase; margin: 0; letter-spacing: 0.5px; color: #000;">${company}</h1>
+          ${address ? `<p style="font-size: 10px; color: #000; margin: 2px 0 0 0; font-weight: 600;">${address}</p>` : ''}
+          ${phone ? `<p style="font-size: 9.5px; color: #000; margin: 2px 0 0 0; font-weight: 500;">Tel: ${phone}</p>` : ''}
+        </div>
+
+        <div style="text-align: center; margin-bottom: 8px;">
+          <h2 style="font-size: 13px; font-weight: 800; text-transform: uppercase; margin: 0; letter-spacing: 0.5px; color: #000;">
+            Salesmen Transactions Ledger
+          </h2>
+          <div style="font-size: 8.5px; font-weight: 600; color: #333; margin-top: 2px;">
+            Date: ${printDate} at ${printTime} • Total Entries: ${list.length}
+            ${this.txDateFrom || this.txDateTo ? ` | Range: ${this.txDateFrom || 'Start'} to ${this.txDateTo || 'Today'}` : ''}
+          </div>
+        </div>
+
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
+          <thead>
+            <tr style="background: #f1f5f9; text-transform: uppercase; font-size: 8px; font-weight: 800; color: #000;">
+              <th style="border: 1px solid #000; padding: 4px; width: 22px; text-align: center;">#</th>
+              <th style="border: 1px solid #000; padding: 4px; width: 62px; text-align: left;">Date</th>
+              <th style="border: 1px solid #000; padding: 4px; text-align: left;">Salesman</th>
+              <th style="border: 1px solid #000; padding: 4px; width: 50px; text-align: center;">Invoice</th>
+              <th style="border: 1px solid #000; padding: 4px; width: 45px; text-align: center;">Type</th>
+              <th style="border: 1px solid #000; padding: 4px; text-align: left;">Vehicle / Description</th>
+              <th style="border: 1px solid #000; padding: 4px; width: 60px; text-align: right;">Bill</th>
+              <th style="border: 1px solid #000; padding: 4px; width: 60px; text-align: right;">Collected</th>
+              <th style="border: 1px solid #000; padding: 4px; width: 45px; text-align: center;">Mode</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows}
+          </tbody>
+          <tfoot>
+            <tr style="background: #fff; font-weight: 800; border-top: 2px solid #000; color: #000;">
+              <td colspan="6" style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; text-transform: uppercase; font-size: 9px; color: #000;">TOTAL SALES:</td>
+              <td colspan="3" style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; font-size: 10px; font-weight: 800; color: #000;">Rs. ${Math.round(totalBills).toLocaleString()}</td>
+            </tr>
+            <tr style="background: #fff; font-weight: 800; color: #000;">
+              <td colspan="6" style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; text-transform: uppercase; font-size: 9px; color: #000;">TOTAL COLLECTED:</td>
+              <td colspan="3" style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; font-size: 10px; font-weight: 800; color: #000;">Rs. ${Math.round(totalCollected).toLocaleString()}</td>
+            </tr>
+            <tr style="background: #f8fafc; font-weight: 800; color: #000;">
+              <td colspan="6" style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; text-transform: uppercase; font-size: 9px; color: #000;">NET OUTSTANDING:</td>
+              <td colspan="3" style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; font-size: 10px; font-weight: 800; color: #000;">Rs. ${Math.round(totalBills - totalCollected).toLocaleString()}</td>
+            </tr>
+          </tfoot>
+        </table>
+
+        <div style="margin-top: 30px; display: flex; justify-content: space-between; font-size: 9px;">
+          <div style="border-top: 1.5px solid #000; width: 38%; text-align: center; padding-top: 5px; font-weight: 800; text-transform: uppercase; color: #000; letter-spacing: 0.5px;">
+            Recovery Officer
+          </div>
+          <div style="border-top: 1.5px solid #000; width: 38%; text-align: center; padding-top: 5px; font-weight: 800; text-transform: uppercase; color: #000; letter-spacing: 0.5px;">
+            Authorized Signature
+          </div>
+        </div>
+      </div>
+    `;
+
+    app.showA5Preview(html, 'Salesmen Transactions Report');
   }
 };

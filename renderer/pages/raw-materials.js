@@ -13,6 +13,7 @@ window.RawMaterials = {
   selectedDate: new Date().toISOString().slice(0, 10),
   startDate: new Date().toISOString().slice(0, 10),
   endDate: new Date().toISOString().slice(0, 10),
+  expandedLogBatches: new Set(),
 
   async render(container) {
     this.container = container;
@@ -106,29 +107,51 @@ window.RawMaterials = {
     };
   },
 
-  formatStockDisplay(m) {
+  formatStockDisplay(m, customQty = null) {
     if (!m) return '0';
-    const current = Number(m.current_stock) || 0;
+    const current = customQty !== null ? (Number(customQty) || 0) : (Number(m.current_stock) || 0);
     const spec = this.getMaterialUnitSpecs(m);
     if (!spec.isBulk) {
       return `${Number(current).toFixed(1).replace(/\.0$/, '')} ${spec.mainUnit}`;
     }
 
-    const packs = Math.floor(current / spec.packSize);
-    const loose = Math.round((current % spec.packSize) * 10) / 10;
+    const absCurrent = Math.abs(current);
+    const packs = Math.floor(absCurrent / spec.packSize);
+    const loose = Math.round((absCurrent % spec.packSize) * 10) / 10;
     const pUnit = packs === 1 ? spec.mainUnit : spec.mainPlural;
+    const sign = current < 0 ? '-' : '';
 
     if (packs > 0 && loose > 0) {
-      return `${packs} ${pUnit} ${loose} ${spec.subUnit} (${spec.packSize} ${spec.subUnit}/${spec.mainUnit.toLowerCase()})`;
+      return `${sign}${packs} ${pUnit} ${loose} ${spec.subUnit} (${spec.packSize} ${spec.subUnit}/${spec.mainUnit.toLowerCase()})`;
     } else if (packs > 0 && loose === 0) {
-      return `${packs} ${pUnit} (${spec.packSize} ${spec.subUnit}/${spec.mainUnit.toLowerCase()})`;
+      return `${sign}${packs} ${pUnit} (${spec.packSize} ${spec.subUnit}/${spec.mainUnit.toLowerCase()})`;
     } else {
-      return `${loose} ${spec.subUnit} (${spec.packSize} ${spec.subUnit}/${spec.mainUnit.toLowerCase()})`;
+      return `${sign}${loose} ${spec.subUnit} (${spec.packSize} ${spec.subUnit}/${spec.mainUnit.toLowerCase()})`;
     }
   },
 
   formatStockBadge(m) {
     return this.formatStockDisplay(m);
+  },
+
+  isLowStock(m) {
+    if (!m) return false;
+    const spec = this.getMaterialUnitSpecs(m);
+    const minAlert = Number(m.min_stock_alert) || 0;
+    const currentStock = Number(m.current_stock) || 0;
+
+    // Out of stock
+    if (currentStock <= 0) return true;
+
+    // When min stock alert level is set (> 0)
+    if (minAlert > 0) {
+      // For bulk materials, min_stock_alert is entered in main units (packs/cotons/boxes)
+      // current_stock is stored in sub-units (kg, liters, pcs), so convert to packs
+      const currentPacks = spec.isBulk && spec.packSize > 1 ? (currentStock / spec.packSize) : currentStock;
+      return currentPacks <= minAlert;
+    }
+
+    return false;
   },
 
   formatLogQuantity(qty, mat, isChange = false) {
@@ -202,7 +225,7 @@ window.RawMaterials = {
 
     const totalMaterials = this.materials.length;
     const totalValue = this.materials.reduce((sum, m) => sum + this.getMaterialStockValue(m), 0);
-    const lowStockCount = this.materials.filter(m => m.current_stock <= (m.min_stock_alert || 0)).length;
+    const lowStockCount = this.materials.filter(m => this.isLowStock(m)).length;
 
     const filtered = this.materials.filter(m => {
       if (!this.searchQuery) return true;
@@ -223,17 +246,17 @@ window.RawMaterials = {
             <p class="text-xs text-slate-300 font-medium">Manage factory raw stock (Milk, Sugar, Sticks, Wrappers, Cocoa). Track what is purchased and what is left behind.</p>
           </div>
           <div class="flex items-center gap-2.5 flex-wrap">
-            <button onclick="RawMaterials.openChocolateModal()" class="px-3.5 py-2.5 bg-amber-800 hover:bg-amber-700 text-white font-bold text-xs rounded-xl border border-amber-700 transition-all flex items-center gap-2 cursor-pointer shadow-xs active:scale-95" title="Chocolate Production & Processed Stock">
-              <i data-lucide="sparkles" class="w-4 h-4 text-amber-300"></i> Chocolate Production
+            <button onclick="app.navigate('chocolate')" class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 transition-all flex items-center gap-2 cursor-pointer shadow-xs active:scale-95" title="Chocolate Production & Processed Stock">
+              <i data-lucide="sparkles" class="w-4 h-4 text-amber-600"></i> Chocolate Production
             </button>
-            <button onclick="RawMaterials.openCategoriesModal()" class="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs rounded-xl border border-slate-700 transition-all flex items-center gap-2 cursor-pointer shadow-xs active:scale-95" title="Manage Raw Material Categories">
-              <i data-lucide="tags" class="w-4 h-4 text-emerald-400"></i> Manage Categories
+            <button onclick="RawMaterials.openCategoriesModal()" class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 transition-all flex items-center gap-2 cursor-pointer shadow-xs active:scale-95" title="Manage Raw Material Categories">
+              <i data-lucide="tags" class="w-4 h-4 text-emerald-600"></i> Manage Categories
+            </button>
+            <button onclick="RawMaterials.printReport()" class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 transition-all flex items-center gap-2 cursor-pointer shadow-xs active:scale-95" title="Print Stock Sheet">
+              <i data-lucide="printer" class="w-4 h-4 text-slate-600"></i> Print
             </button>
             <button onclick="RawMaterials.openAddModal()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer">
               <i data-lucide="plus-circle" class="w-4 h-4 text-white"></i> Add New Material
-            </button>
-            <button onclick="RawMaterials.printReport()" class="px-3.5 py-2.5 bg-slate-800/90 hover:bg-slate-800 text-white font-bold text-xs rounded-xl border border-slate-700 transition-all flex items-center gap-2 cursor-pointer" title="Print Stock Sheet">
-              <i data-lucide="printer" class="w-4 h-4"></i> Print
             </button>
           </div>
         </div>
@@ -493,8 +516,8 @@ window.RawMaterials = {
           return so * (valA - valB);
         }
         if (sf === 'status') {
-          const lowA = (a.current_stock <= (a.min_stock_alert || 0)) ? 1 : 0;
-          const lowB = (b.current_stock <= (b.min_stock_alert || 0)) ? 1 : 0;
+          const lowA = this.isLowStock(a) ? 1 : 0;
+          const lowB = this.isLowStock(b) ? 1 : 0;
           return so * (lowA - lowB);
         }
         return so * (a.name || '').localeCompare(b.name || '');
@@ -668,6 +691,30 @@ window.RawMaterials = {
     return list;
   },
 
+  getBatchGroupKey(log) {
+    if (!log) return null;
+    const isProd = log.action === 'PRODUCTION_USED' || log.action === 'PRODUCTION';
+    if (!isProd) return null;
+    const pckMatch = (log.notes || '').match(/PCK-[A-Z0-9-]+/i);
+    if (pckMatch) return `prod_pck_${pckMatch[0].toUpperCase()}`;
+    if (log.reference_id) return `prod_ref_${log.reference_id}`;
+    return null;
+  },
+
+  toggleLogBatch(batchKey) {
+    if (!this.expandedLogBatches) this.expandedLogBatches = new Set();
+    const isExpanding = !this.expandedLogBatches.has(batchKey);
+    if (isExpanding) this.expandedLogBatches.add(batchKey);
+    else this.expandedLogBatches.delete(batchKey);
+
+    document.querySelectorAll(`tr[data-batch-child="${batchKey}"]`).forEach(row => {
+      row.classList.toggle('hidden', !isExpanding);
+    });
+    document.querySelectorAll(`[data-batch-chevron="${batchKey}"]`).forEach(icon => {
+      icon.classList.toggle('rotate-90', isExpanding);
+    });
+  },
+
   getPeriodStats() {
     const list = this.getFilteredLogs();
     const purchaseLogs = list.filter(l => l.action === 'PURCHASE');
@@ -695,10 +742,12 @@ window.RawMaterials = {
       consumedWorth += Math.abs(l.qty_change || 0) * unitCost;
     });
 
+    const uniqueProdBatches = new Set(prodLogs.map(l => this.getBatchGroupKey(l) || `single_${l.id}`));
+
     return {
       totalMovements: list.length,
       purchasesCount: purchaseLogs.length,
-      productionCount: prodLogs.length,
+      productionCount: uniqueProdBatches.size,
       totalAdded: Math.round(totalAdded * 10) / 10,
       totalConsumed: Math.round(totalConsumed * 10) / 10,
       purchasedWorth: Math.round(purchasedWorth),
@@ -730,11 +779,11 @@ window.RawMaterials = {
 
   getSortIcon(field) {
     if (this.sortField !== field) {
-      return `<i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-300 ml-1 inline-block"></i>`;
+      return `<i data-lucide="arrow-up-down" class="w-3 h-3 text-amber-800/40 ml-1 inline-block"></i>`;
     }
     return this.sortOrder === 'asc'
-      ? `<i data-lucide="arrow-up" class="w-3 h-3 text-emerald-600 ml-1 inline-block"></i>`
-      : `<i data-lucide="arrow-down" class="w-3 h-3 text-emerald-600 ml-1 inline-block"></i>`;
+      ? `<i data-lucide="arrow-up" class="w-3 h-3 text-amber-900 ml-1 inline-block"></i>`
+      : `<i data-lucide="arrow-down" class="w-3 h-3 text-amber-900 ml-1 inline-block"></i>`;
   },
 
   clearSearch() {
@@ -781,57 +830,57 @@ window.RawMaterials = {
 
     const totalMaterials = items.length;
     const totalStockValue = items.reduce((sum, m) => sum + this.getMaterialStockValue(m), 0);
-    const lowStockCount = items.filter(m => (Number(m.current_stock) || 0) <= (Number(m.min_stock_alert) || 0)).length;
+    const lowStockCount = items.filter(m => this.isLowStock(m)).length;
 
     return `
       <div class="overflow-x-auto flex-1">
         <table class="w-full text-left text-xs border-collapse border border-slate-200">
-          <thead>
-            <tr class="bg-slate-50/80 border-b border-slate-200/80 text-[10px] font-black uppercase text-slate-600 tracking-wider">
-              <th class="py-2 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
-              <th onclick="RawMaterials.toggleSort('name')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+          <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+            <tr class="bg-amber-100 border-b-2 border-amber-300">
+              <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+              <th onclick="RawMaterials.toggleSort('name')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Material</span>
                   ${this.getSortIcon('name')}
                 </div>
               </th>
-              <th onclick="RawMaterials.toggleSort('category')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="RawMaterials.toggleSort('category')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Category</span>
                   ${this.getSortIcon('category')}
                 </div>
               </th>
-              <th onclick="RawMaterials.toggleSort('stock')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="RawMaterials.toggleSort('stock')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Stock</span>
                   ${this.getSortIcon('stock')}
                 </div>
               </th>
-              <th onclick="RawMaterials.toggleSort('cost')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="RawMaterials.toggleSort('cost')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Cost / Unit</span>
                   ${this.getSortIcon('cost')}
                 </div>
               </th>
-              <th onclick="RawMaterials.toggleSort('value')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="RawMaterials.toggleSort('value')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Stock Value</span>
                   ${this.getSortIcon('value')}
                 </div>
               </th>
-              <th onclick="RawMaterials.toggleSort('status')" class="py-2 px-3 text-center border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="RawMaterials.toggleSort('status')" class="bg-amber-100 py-2.5 px-3 text-center border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-center gap-1">
                   <span>Status</span>
                   ${this.getSortIcon('status')}
                 </div>
               </th>
-              <th class="py-2 px-3 text-right">Actions</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-right text-amber-950 font-black">Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100 font-semibold text-slate-700">
             ${items.map((m, idx) => {
               const spec = this.getMaterialUnitSpecs(m);
-              const isLow = m.current_stock <= (m.min_stock_alert || 0);
+              const isLow = this.isLowStock(m);
               const val = Math.round(this.getMaterialStockValue(m));
               const hasBulk = spec.isBulk;
               const stockDisplay = RawMaterials.formatStockDisplay(m);
@@ -874,6 +923,7 @@ window.RawMaterials = {
                       ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-black text-[10px] border border-rose-200"><span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span> Low Stock</span>`
                       : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[10px] border border-emerald-200">In Stock</span>`
                     }
+                    ${isLow && Number(m.min_stock_alert) > 0 ? `<div class="text-[9.5px] font-bold text-rose-600 mt-0.5">Min: ${Number(m.min_stock_alert).toLocaleString()} ${hasBulk ? spec.packagePlural : spec.contentUnit}</div>` : ''}
                   </td>
                   <td class="py-1.5 px-3 text-right">
                     <div class="flex items-center justify-end gap-1.5">
@@ -936,97 +986,178 @@ window.RawMaterials = {
     const totalLogs = logs.length;
     const totalNetChange = logs.reduce((sum, l) => sum + (Number(l.qty_change) || 0), 0);
 
+    // Group production batch logs into combined batch rows
+    const displayEntries = [];
+    const batchMap = new Map();
+    logs.forEach(log => {
+      const batchKey = this.getBatchGroupKey(log);
+      if (batchKey) {
+        if (batchMap.has(batchKey)) {
+          const grp = batchMap.get(batchKey);
+          grp.items.push(log);
+          grp.totalQtyChange += (Number(log.qty_change) || 0);
+        } else {
+          const grp = {
+            isGroup: true,
+            batchKey,
+            first: log,
+            items: [log],
+            totalQtyChange: Number(log.qty_change) || 0
+          };
+          batchMap.set(batchKey, grp);
+          displayEntries.push(grp);
+        }
+      } else {
+        displayEntries.push({ isGroup: false, first: log, items: [log], totalQtyChange: Number(log.qty_change) || 0 });
+      }
+    });
+
+    const renderSingleRow = (log, rowNumCell) => {
+      const isAdd = (log.qty_change || 0) > 0;
+      const isProd = log.action === 'PRODUCTION_USED' || log.action === 'PRODUCTION';
+      const isChoc = log.action === 'CHOCOLATE_PRODUCTION';
+      const mat = (this.materials || []).find(m => m.id === log.material_id);
+      const actionBadge = log.action === 'PURCHASE'
+        ? `<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-black text-[10px] tracking-wide">PURCHASE</span>`
+        : (isChoc
+            ? `<span class="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-black text-[10px] tracking-wide">CHOCOLATE</span>`
+            : (isProd
+                ? `<span class="px-2 py-0.5 rounded-md bg-cyan-100 text-cyan-800 font-black text-[10px] tracking-wide">PRODUCTION</span>`
+                : `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 font-black text-[10px] tracking-wide">${log.action || 'LOG'}</span>`
+              )
+          );
+
+      return `
+        <tr class="hover:bg-slate-50/60 transition-colors">
+          <td class="py-1.5 px-2 text-center text-slate-400 font-bold border-r border-slate-200 text-xs">${rowNumCell}</td>
+          <td class="py-1.5 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap border-r border-slate-200">${app.formatDateTime(log.date, log.created_at)}</td>
+          <td class="py-1.5 px-3 border-r border-slate-200">
+            ${actionBadge}
+          </td>
+          <td class="py-1.5 px-3 font-black text-slate-900 text-xs border-r border-slate-200">${log.material_name}</td>
+          <td class="py-1.5 px-3 text-right font-black tabular-nums border-r border-slate-200 ${isAdd ? 'text-emerald-600' : 'text-rose-600'}">
+            ${this.formatLogQuantity(log.qty_change, mat, true)}
+          </td>
+          <td class="py-1.5 px-3 text-right font-mono text-slate-600 tabular-nums border-r border-slate-200">
+            ${this.formatLogQuantity(log.stock_before, mat, false)}
+          </td>
+          <td class="py-1.5 px-3 text-right font-black text-slate-900 tabular-nums border-r border-slate-200">
+            ${this.formatLogQuantity(log.stock_after, mat, false)}
+          </td>
+          <td class="py-1.5 px-3 text-slate-500 text-[11px] border-r border-slate-200">${log.notes || ''}</td>
+          <td class="py-1.5 px-3 text-center whitespace-nowrap">
+            <div class="flex items-center justify-center gap-1.5">
+              <button onclick="RawMaterials.viewLog(${log.id})" title="View / Print Document (A5)"
+                      class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs">
+                <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+              </button>
+              <button onclick="RawMaterials.editLog(${log.id})" title="Edit Details / Notes"
+                      class="w-7 h-7 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs">
+                <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+              </button>
+              <button onclick="RawMaterials.deleteLogEntry(${log.id})" title="Delete Transaction"
+                      class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/70 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </td>
+        </tr>
+      `;
+    };
+
     return `
       <div class="overflow-x-auto flex-1">
         <table class="w-full text-left text-xs border-collapse border border-slate-200">
-          <thead>
-            <tr class="bg-slate-50/80 border-b border-slate-200/80 text-[10px] font-black uppercase text-slate-600 tracking-wider">
-              <th class="py-2 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
-              <th onclick="RawMaterials.toggleSort('date')" class="py-2 px-3 border-r border-slate-200 whitespace-nowrap min-w-[95px] cursor-pointer hover:bg-slate-100 select-none transition-colors">
+          <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+            <tr class="bg-amber-100 border-b-2 border-amber-300">
+              <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+              <th onclick="RawMaterials.toggleSort('date')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 whitespace-nowrap min-w-[95px] cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Date</span>
                   ${this.getSortIcon('date')}
                 </div>
               </th>
-              <th onclick="RawMaterials.toggleSort('action')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="RawMaterials.toggleSort('action')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Action</span>
                   ${this.getSortIcon('action')}
                 </div>
               </th>
-              <th onclick="RawMaterials.toggleSort('material')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="RawMaterials.toggleSort('material')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Material</span>
                   ${this.getSortIcon('material')}
                 </div>
               </th>
-              <th onclick="RawMaterials.toggleSort('qty')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="RawMaterials.toggleSort('qty')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Qty Change</span>
                   ${this.getSortIcon('qty')}
                 </div>
               </th>
-              <th onclick="RawMaterials.toggleSort('stock_before')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="RawMaterials.toggleSort('stock_before')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Before</span>
                   ${this.getSortIcon('stock_before')}
                 </div>
               </th>
-              <th onclick="RawMaterials.toggleSort('stock_after')" class="py-2 px-3 text-right font-black text-slate-800 border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="RawMaterials.toggleSort('stock_after')" class="bg-amber-100 py-2.5 px-3 text-right font-black text-amber-950 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Current</span>
                   ${this.getSortIcon('stock_after')}
                 </div>
               </th>
-              <th class="py-2 px-3 border-r border-slate-200">Notes</th>
-              <th class="py-2 px-3 text-center">Actions</th>
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Notes</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-center text-amber-950 font-black">Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100 font-semibold text-slate-700">
-            ${logs.map((log, idx) => {
-              const isAdd = (log.qty_change || 0) > 0;
-              const isProd = log.action === 'PRODUCTION_USED' || log.action === 'PRODUCTION';
-              const isChoc = log.action === 'CHOCOLATE_PRODUCTION';
-              const mat = (this.materials || []).find(m => m.id === log.material_id);
-              const actionBadge = log.action === 'PURCHASE'
-                ? `<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-black text-[10px] tracking-wide">PURCHASE</span>`
-                : (isChoc
-                    ? `<span class="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-black text-[10px] tracking-wide">CHOCOLATE</span>`
-                    : (isProd
-                        ? `<span class="px-2 py-0.5 rounded-md bg-cyan-100 text-cyan-800 font-black text-[10px] tracking-wide">PRODUCTION</span>`
-                        : `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 font-black text-[10px] tracking-wide">${log.action || 'LOG'}</span>`
-                      )
-                  );
+            ${displayEntries.map((entry, idx) => {
+              if (!entry.isGroup || entry.items.length === 1) {
+                return renderSingleRow(entry.first, idx + 1);
+              }
 
-              return `
-                <tr class="hover:bg-slate-50/60 transition-colors">
+              const first = entry.first;
+              const isExpanded = this.expandedLogBatches && this.expandedLogBatches.has(entry.batchKey);
+              const pckMatch = (first.notes || '').match(/PCK-[A-Z0-9-]+/i);
+              const batchLabel = pckMatch ? pckMatch[0] : `Batch #${first.reference_id || first.id}`;
+              const netVal = Math.round(entry.totalQtyChange * 10) / 10;
+              const isAdd = netVal > 0;
+
+              const parentRow = `
+                <tr class="hover:bg-cyan-50/40 transition-colors">
                   <td class="py-1.5 px-2 text-center text-slate-400 font-bold border-r border-slate-200 text-xs">${idx + 1}</td>
-                  <td class="py-1.5 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap border-r border-slate-200">${app.formatDateTime(log.date, log.created_at)}</td>
+                  <td class="py-1.5 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap border-r border-slate-200">${app.formatDateTime(first.date, first.created_at)}</td>
                   <td class="py-1.5 px-3 border-r border-slate-200">
-                    ${actionBadge}
+                    <span class="px-2 py-0.5 rounded-md bg-cyan-100 text-cyan-800 font-black text-[10px] tracking-wide">PRODUCTION</span>
                   </td>
-                  <td class="py-1.5 px-3 font-black text-slate-900 text-xs border-r border-slate-200">${log.material_name}</td>
+                  <td class="py-1.5 px-3 font-black text-slate-900 text-xs border-r border-slate-200">
+                    <button type="button" onclick="RawMaterials.toggleLogBatch('${entry.batchKey}')"
+                            class="inline-flex items-center gap-1.5 text-left hover:text-cyan-700 transition-colors cursor-pointer group">
+                      <span data-batch-chevron="${entry.batchKey}" class="inline-flex items-center justify-center w-4 h-4 rounded bg-slate-100 group-hover:bg-cyan-100 text-slate-600 group-hover:text-cyan-800 transition-transform ${isExpanded ? 'rotate-90' : ''}">
+                        <i data-lucide="chevron-right" class="w-3 h-3"></i>
+                      </span>
+                      <span>${batchLabel}</span>
+                      <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold">${entry.items.length} Materials</span>
+                    </button>
+                  </td>
                   <td class="py-1.5 px-3 text-right font-black tabular-nums border-r border-slate-200 ${isAdd ? 'text-emerald-600' : 'text-rose-600'}">
-                    ${this.formatLogQuantity(log.qty_change, mat, true)}
+                    ${netVal >= 0 ? '+' : ''}${netVal}
                   </td>
-                  <td class="py-1.5 px-3 text-right font-mono text-slate-600 tabular-nums border-r border-slate-200">
-                    ${this.formatLogQuantity(log.stock_before, mat, false)}
-                  </td>
-                  <td class="py-1.5 px-3 text-right font-black text-slate-900 tabular-nums border-r border-slate-200">
-                    ${this.formatLogQuantity(log.stock_after, mat, false)}
-                  </td>
-                  <td class="py-1.5 px-3 text-slate-500 text-[11px] border-r border-slate-200">${log.notes || ''}</td>
+                  <td class="py-1.5 px-3 text-right font-mono text-slate-400 border-r border-slate-200">-</td>
+                  <td class="py-1.5 px-3 text-right font-mono text-slate-400 border-r border-slate-200">-</td>
+                  <td class="py-1.5 px-3 text-slate-500 text-[11px] border-r border-slate-200">${first.notes || ''}</td>
                   <td class="py-1.5 px-3 text-center whitespace-nowrap">
                     <div class="flex items-center justify-center gap-1.5">
-                      <button onclick="RawMaterials.viewLog(${log.id})" title="View / Print Document (A5)"
+                      <button onclick="RawMaterials.viewLog(${first.id})" title="View / Print Document (A5)"
                               class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs">
                         <i data-lucide="printer" class="w-3.5 h-3.5"></i>
                       </button>
-                      <button onclick="RawMaterials.editLog(${log.id})" title="Edit Details / Notes"
+                      <button onclick="RawMaterials.editLog(${first.id})" title="Edit Details / Notes"
                               class="w-7 h-7 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs">
                         <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
                       </button>
-                      <button onclick="RawMaterials.deleteLogEntry(${log.id})" title="Delete Transaction"
+                      <button onclick="RawMaterials.deleteLogEntry(${first.id})" title="Delete Transaction"
                               class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/70 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs">
                         <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                       </button>
@@ -1034,6 +1165,32 @@ window.RawMaterials = {
                   </td>
                 </tr>
               `;
+
+              const childRows = entry.items.map(item => {
+                const mat = (this.materials || []).find(m => m.id === item.material_id);
+                const itemAdd = (item.qty_change || 0) > 0;
+                return `
+                  <tr data-batch-child="${entry.batchKey}" class="${isExpanded ? '' : 'hidden'} bg-slate-50/90 hover:bg-slate-100/70 transition-colors text-[11px]">
+                    <td class="py-1.5 px-2 text-center text-slate-400 border-r border-slate-200">↳</td>
+                    <td class="py-1.5 px-3 border-r border-slate-200"></td>
+                    <td class="py-1.5 px-3 border-r border-slate-200 text-[10px] font-bold text-slate-400">MATERIAL</td>
+                    <td class="py-1.5 px-3 font-bold text-slate-800 border-r border-slate-200 pl-6">${item.material_name}</td>
+                    <td class="py-1.5 px-3 text-right font-bold tabular-nums border-r border-slate-200 ${itemAdd ? 'text-emerald-600' : 'text-rose-600'}">
+                      ${this.formatLogQuantity(item.qty_change, mat, true)}
+                    </td>
+                    <td class="py-1.5 px-3 text-right font-mono text-slate-600 tabular-nums border-r border-slate-200">
+                      ${this.formatLogQuantity(item.stock_before, mat, false)}
+                    </td>
+                    <td class="py-1.5 px-3 text-right font-bold text-slate-800 tabular-nums border-r border-slate-200">
+                      ${this.formatLogQuantity(item.stock_after, mat, false)}
+                    </td>
+                    <td class="py-1.5 px-3 text-slate-400 border-r border-slate-200"></td>
+                    <td class="py-1.5 px-3 text-center"></td>
+                  </tr>
+                `;
+              }).join('');
+
+              return parentRow + childRows;
             }).join('')}
           </tbody>
           <tfoot class="bg-slate-100/95 border-t-2 border-slate-300 font-black text-xs text-slate-900 sticky bottom-0 z-10 shadow-sm">
@@ -1101,36 +1258,36 @@ window.RawMaterials = {
     if (!modalEl) return;
 
     modalEl.innerHTML = `
-      <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[1200] p-4" onclick="if(event.target===this) RawMaterials.closeModal()">
-        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
-          <div class="px-6 py-4 bg-slate-50/90 border-b border-slate-200/80 flex justify-between items-center">
-            <div class="flex items-center gap-3">
-              <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200/80 flex items-center justify-center font-black shadow-2xs shrink-0">
-                <i data-lucide="boxes" class="w-4.5 h-4.5"></i>
+      <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[1200] p-3 sm:p-4 overflow-y-auto" onclick="if(event.target===this) RawMaterials.closeModal()">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200 my-auto">
+          <div class="px-5 py-3 bg-slate-50/90 border-b border-slate-200/80 flex justify-between items-center shrink-0">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200/80 flex items-center justify-center font-black shadow-2xs shrink-0">
+                <i data-lucide="boxes" class="w-4 h-4"></i>
               </div>
               <div>
-                <h3 class="text-base font-black text-slate-900 tracking-tight leading-snug">${isEdit ? 'Edit Raw Material' : 'Add New Raw Material'}</h3>
-                <p class="text-[11px] font-semibold text-slate-400 leading-none mt-0.5">Stage 1 • Raw Materials Inventory</p>
+                <h3 class="text-sm font-black text-slate-900 tracking-tight leading-snug">${isEdit ? 'Edit Raw Material' : 'Add New Raw Material'}</h3>
+                <p class="text-[10px] font-semibold text-slate-400 leading-none mt-0.5">Stage 1 • Raw Materials Inventory</p>
               </div>
             </div>
             <button type="button" onclick="RawMaterials.closeModal()" class="modal-close-btn" title="Close (Esc)">
               <i data-lucide="x" class="w-4 h-4 stroke-[2.5]"></i>
             </button>
           </div>
-          <form onsubmit="RawMaterials.handleMaterialSubmit(event)" class="p-6 space-y-4">
+          <form onsubmit="RawMaterials.handleMaterialSubmit(event)" class="p-4 sm:p-5 space-y-2.5 max-h-[85vh] overflow-y-auto custom-scrollbar">
             <input type="hidden" id="rm-id" value="${m.id || ''}">
             <input type="hidden" id="rm-stock" value="${currentStock}">
 
             <div>
               <label class="block text-[11px] font-black uppercase text-slate-500 tracking-wider mb-1">Material Name *</label>
               <input type="text" id="rm-name" required value="${m.name || ''}" placeholder="e.g. Fresh Milk, Sugar, Chocbar Sticks..."
-                     class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-bold text-slate-900 outline-none focus:bg-white focus:border-emerald-500">
+                     class="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-900 outline-none focus:bg-white focus:border-emerald-500">
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-2 gap-2.5">
               <div>
                 <label class="block text-[11px] font-black uppercase text-slate-500 tracking-wider mb-1">Category</label>
-                <select id="rm-category" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-emerald-500">
+                <select id="rm-category" class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-emerald-500">
                   ${this.getCategories().map(cat => `
                     <option value="${cat}" ${(m.category || 'General').toLowerCase() === cat.toLowerCase() ? 'selected' : ''}>${cat}</option>
                   `).join('')}
@@ -1140,13 +1297,13 @@ window.RawMaterials = {
                 <label class="block text-[11px] font-black uppercase text-slate-500 tracking-wider mb-1">Unit *</label>
                 <input type="text" id="rm-unit" required value="${isEdit ? (m.unit || '') : (m.unit || 'PCS')}" placeholder="Bag, Box, PCS, KG..."
                        oninput="RawMaterials.syncBulkCalculations()"
-                       class="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:border-emerald-500">
+                       class="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-900 outline-none focus:bg-white focus:border-emerald-500">
               </div>
             </div>
 
             <!-- Variable / Bulk Packaging Checkbox & Config -->
-            <div class="p-3 bg-emerald-50/50 border border-emerald-200/70 rounded-xl space-y-2.5">
-              <label class="flex items-center gap-2.5 cursor-pointer select-none">
+            <div class="p-2.5 bg-emerald-50/50 border border-emerald-200/70 rounded-xl space-y-2">
+              <label class="flex items-center gap-2 cursor-pointer select-none">
                 <input type="checkbox" id="rm-has-bulk" ${isBulk ? 'checked' : ''} onchange="RawMaterials.toggleBulkFields()"
                        class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300 cursor-pointer">
                 <div class="flex items-center gap-1.5 flex-wrap">
@@ -1155,19 +1312,19 @@ window.RawMaterials = {
                 </div>
               </label>
 
-              <div id="rm-bulk-fields" class="${isBulk ? '' : 'hidden'} pt-2 border-t border-emerald-200/60">
-                <div class="grid grid-cols-2 gap-3">
+              <div id="rm-bulk-fields" class="${isBulk ? '' : 'hidden'} pt-1.5 border-t border-emerald-200/60">
+                <div class="grid grid-cols-2 gap-2.5">
                   <div>
                     <label class="block text-[10px] font-black uppercase text-slate-600 tracking-wider mb-1">Sub-Unit</label>
                     <input type="text" id="rm-pack-unit" value="${packUnit}" placeholder="KG, Liters, Pcs, Pack..."
                            oninput="RawMaterials.syncBulkCalculations()"
-                           class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-900 outline-none focus:border-emerald-500">
+                           class="w-full px-2.5 py-1 bg-white border border-slate-300 rounded-md text-xs font-bold text-slate-900 outline-none focus:border-emerald-500">
                   </div>
                   <div>
                     <label class="block text-[10px] font-black uppercase text-slate-600 tracking-wider mb-1">Qty Per Pack</label>
                     <input type="number" step="any" min="1" id="rm-pack-size" value="${packSize}" placeholder="500"
                            oninput="RawMaterials.syncBulkCalculations()"
-                           class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-black text-slate-900 outline-none focus:border-emerald-500 tabular-nums">
+                           class="w-full px-2.5 py-1 bg-white border border-slate-300 rounded-md text-xs font-black text-slate-900 outline-none focus:border-emerald-500 tabular-nums">
                   </div>
                 </div>
               </div>
@@ -1180,44 +1337,53 @@ window.RawMaterials = {
                 <label class="block text-[11px] font-black uppercase text-slate-500 tracking-wider mb-1">Current Stock</label>
                 <input type="number" step="any" min="0" id="rm-stock-single" value="${isEdit && !isBulk ? (m.current_stock ?? '') : ''}" placeholder="0"
                        oninput="RawMaterials.syncSingleStock()"
-                       class="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-black text-slate-900 outline-none focus:bg-white focus:border-emerald-500 tabular-nums">
+                       class="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-black text-slate-900 outline-none focus:bg-white focus:border-emerald-500 tabular-nums">
               </div>
             </div>
 
             <!-- Bulk Stock Inputs (when Bulk is checked) -->
-            <div id="rm-bulk-stock-fields" class="${isBulk ? '' : 'hidden'} space-y-2">
-              <div class="grid grid-cols-2 gap-3">
+            <div id="rm-bulk-stock-fields" class="${isBulk ? '' : 'hidden'} space-y-1.5">
+              <div class="grid grid-cols-2 gap-2.5">
                 <div>
                   <label class="block text-[11px] font-black uppercase text-slate-500 tracking-wider mb-1" id="rm-stock-packs-label">Current Stock (<span class="rm-pack-unit-text">${spec.isBulk ? spec.packagePlural : 'Packs'}</span>)</label>
                   <input type="number" step="any" min="0" id="rm-stock-packs" value="${isEdit && isBulk ? initialPacks : ''}" placeholder="0"
                          oninput="RawMaterials.syncBulkCalculations()"
-                         class="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-black text-slate-900 outline-none focus:bg-white focus:border-emerald-500 tabular-nums">
+                         class="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-black text-slate-900 outline-none focus:bg-white focus:border-emerald-500 tabular-nums">
                 </div>
                 <div>
                   <label class="block text-[11px] font-black uppercase text-slate-500 tracking-wider mb-1" id="rm-stock-loose-label">Loose Items (<span class="rm-content-unit-text">${spec.isBulk ? spec.contentUnit : 'Units'}</span>)</label>
                   <input type="number" step="any" min="0" id="rm-stock-loose" value="${isEdit && isBulk ? initialLoose : ''}" placeholder="0"
                          oninput="RawMaterials.syncBulkCalculations()"
-                         class="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-black text-slate-900 outline-none focus:bg-white focus:border-emerald-500 tabular-nums">
+                         class="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-black text-slate-900 outline-none focus:bg-white focus:border-emerald-500 tabular-nums">
                 </div>
               </div>
-              <div class="flex items-center justify-between px-3 py-1.5 bg-slate-100 rounded-lg text-[11px]">
+              <div class="flex items-center justify-between px-2.5 py-1 bg-slate-100 rounded-md text-[10.5px]">
                 <span class="font-bold text-slate-500">Total Current Stock:</span>
                 <span id="rm-bulk-total-display" class="font-black text-emerald-800 font-mono">${isBulk ? `${initialPacks} ${spec.packagePlural} (${currentStock.toLocaleString()} ${spec.contentUnit} total)` : `${currentStock.toLocaleString()} ${m.unit || 'PCS'} total`}</span>
               </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-2 gap-2.5 items-start">
               <div>
-                <label class="block text-[11px] font-black uppercase text-slate-500 tracking-wider mb-1">Cost Price / Unit (Rs.)</label>
+                <label class="h-5 flex items-center text-[10.5px] font-black uppercase text-slate-500 tracking-wider mb-1 truncate" title="Cost Price / Unit (Rs.)">
+                  Cost / Unit (Rs.)
+                </label>
                 <input type="number" step="any" min="0" id="rm-cost" value="${isEdit ? (m.cost_price ?? '') : ''}" placeholder="0"
                        oninput="RawMaterials.calcMaterialValue(); RawMaterials.syncBulkCalculations();"
-                       class="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-black text-slate-900 outline-none focus:bg-white focus:border-emerald-500 tabular-nums">
-                <div id="rm-pack-cost-hint" class="text-[10px] text-emerald-700 font-bold mt-1 ${isBulk ? '' : 'hidden'}"></div>
+                       class="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-black text-slate-900 outline-none focus:bg-white focus:border-emerald-500 tabular-nums">
+                <div id="rm-pack-cost-hint" class="text-[9.5px] text-emerald-700 font-bold mt-1 min-h-[14px] leading-tight ${isBulk ? '' : 'hidden'}"></div>
               </div>
               <div>
-                <label class="block text-[11px] font-black uppercase text-slate-500 tracking-wider mb-1">Min Stock Alert Level</label>
+                <label class="h-5 flex items-center justify-between text-[10.5px] font-black uppercase text-slate-500 tracking-wider mb-1 truncate" title="Min Stock Alert (${isBulk ? (spec.packagePlural || spec.packageUnit) : (m.unit || 'PCS')})">
+                  <span class="truncate">Min Stock Alert</span>
+                  <span id="rm-min-alert-unit-label" class="text-emerald-700 font-mono font-bold text-[10px] ml-1 shrink-0">${isBulk ? `(${spec.packagePlural || spec.packageUnit})` : `(${m.unit || 'PCS'})`}</span>
+                </label>
                 <input type="number" step="any" min="0" id="rm-min-alert" value="${isEdit ? (m.min_stock_alert ?? '') : ''}" placeholder="5"
-                       class="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:border-emerald-500 tabular-nums">
+                       oninput="RawMaterials.syncBulkCalculations();"
+                       class="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-900 outline-none focus:bg-white focus:border-emerald-500 tabular-nums">
+                <div id="rm-min-alert-hint" class="text-[9.5px] text-emerald-700 font-bold mt-1 min-h-[14px] leading-tight ${isBulk && Number(m.min_stock_alert) > 0 ? '' : 'hidden'}">
+                  ${isBulk && Number(m.min_stock_alert) > 0 ? `(= ${Number(Number(m.min_stock_alert) * spec.packSize).toLocaleString()} ${spec.contentUnit} alert threshold)` : ''}
+                </div>
               </div>
             </div>
 
@@ -1228,13 +1394,13 @@ window.RawMaterials = {
                 <input type="text" id="rm-value-display" readonly
                        value="${isEdit ? Math.round(this.getMaterialStockValue(m)).toLocaleString() : '0'}"
                        placeholder="0"
-                       class="w-full pl-9 pr-3.5 py-2 bg-slate-100/90 border border-slate-300 rounded-xl text-xs font-mono font-black text-emerald-800 outline-none tabular-nums select-none cursor-default">
+                       class="w-full pl-8 pr-3 py-1.5 bg-slate-100/90 border border-slate-300 rounded-lg text-xs font-mono font-black text-emerald-800 outline-none tabular-nums select-none cursor-default">
               </div>
             </div>
 
-            <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
-              <button type="button" onclick="RawMaterials.closeModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer">Cancel</button>
-              <button type="submit" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black shadow-md cursor-pointer">Save Material</button>
+            <div class="flex justify-end gap-2 pt-2.5 border-t border-slate-200 mt-2">
+              <button type="button" onclick="RawMaterials.closeModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold cursor-pointer transition-colors active:scale-95">Cancel</button>
+              <button type="submit" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-black shadow-xs cursor-pointer transition-colors active:scale-95">Save Material</button>
             </div>
           </form>
         </div>
@@ -1287,7 +1453,6 @@ window.RawMaterials = {
                 <input type="text" id="po-material-search" autocomplete="off"
                        placeholder="Search material by name, category..."
                        value="${defaultMaterial ? defaultMaterial.name : ''}"
-                       onfocus="RawMaterials.openPurchaseMaterialDropdown()"
                        onclick="RawMaterials.openPurchaseMaterialDropdown()"
                        oninput="RawMaterials.filterPurchaseMaterialDropdown(this.value)"
                        onkeydown="RawMaterials.onPurchaseMaterialKeydown(event)"
@@ -1351,8 +1516,15 @@ window.RawMaterials = {
               </div>
             </div>
             <div>
-              <label class="block text-[11px] font-black uppercase text-slate-500 tracking-wider mb-1">Amount Paid Now (Rs.)</label>
-              <input type="number" step="any" min="0" id="po-paid-amount" placeholder="0" oninput="delete this.dataset.autoFilled; RawMaterials.calcPartialBalance()"
+              <div class="flex justify-between items-center mb-1">
+                <label class="block text-[11px] font-black uppercase text-slate-500 tracking-wider">Amount Paid Now (Rs.)</label>
+                <div class="flex items-center gap-1">
+                  <button type="button" onclick="RawMaterials.setPurchasePaidShortcut('zero')" class="text-[9px] font-black px-1.5 py-0.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded transition cursor-pointer">Rs. 0 (Unpaid)</button>
+                  <button type="button" onclick="RawMaterials.setPurchasePaidShortcut('full')" class="text-[9px] font-black px-1.5 py-0.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded transition cursor-pointer">Full</button>
+                </div>
+              </div>
+              <input type="number" step="any" min="0" id="po-paid-amount" placeholder="0"
+                     oninput="this.dataset.manuallyEdited = 'true'; delete this.dataset.autoFilled; RawMaterials.calcPartialBalance()"
                      class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:border-emerald-500 tabular-nums">
               <p id="po-partial-pending-text" class="text-[11px] font-bold text-slate-500 mt-1"></p>
             </div>
@@ -1603,6 +1775,23 @@ window.RawMaterials = {
       }
     }
 
+    const minAlertUnitLabel = document.getElementById('rm-min-alert-unit-label');
+    if (minAlertUnitLabel) {
+      minAlertUnitLabel.textContent = isBulk ? `(${spec.packagePlural || spec.packageUnit})` : `(${spec.mainUnit})`;
+    }
+
+    const minAlertHint = document.getElementById('rm-min-alert-hint');
+    if (minAlertHint) {
+      const minAlertVal = Number(document.getElementById('rm-min-alert')?.value) || 0;
+      if (isBulk && spec.packSize > 1 && minAlertVal > 0) {
+        minAlertHint.textContent = `(= ${Number(minAlertVal * spec.packSize).toLocaleString()} ${spec.subUnit} alert threshold)`;
+        minAlertHint.classList.remove('hidden');
+      } else {
+        minAlertHint.textContent = '';
+        minAlertHint.classList.add('hidden');
+      }
+    }
+
     this.calcMaterialValue();
   },
 
@@ -1640,7 +1829,7 @@ window.RawMaterials = {
     const display = document.getElementById('po-total-display');
     if (display) display.textContent = `Rs. ${Math.round(total).toLocaleString()}`;
     const paidInput = document.getElementById('po-paid-amount');
-    if (paidInput && (!paidInput.value || Number(paidInput.value) === 0 || paidInput.dataset.autoFilled === 'true')) {
+    if (paidInput && paidInput.dataset.manuallyEdited !== 'true') {
       paidInput.value = total > 0 ? total : 0;
       paidInput.dataset.autoFilled = 'true';
     }
@@ -1687,12 +1876,33 @@ window.RawMaterials = {
     }
   },
 
+  setPurchasePaidShortcut(type) {
+    const qty = Number(document.getElementById('po-qty')?.value) || 0;
+    const cost = Number(document.getElementById('po-cost')?.value) || 0;
+    const total = qty * cost;
+    const paidInput = document.getElementById('po-paid-amount');
+    if (!paidInput) return;
+    paidInput.dataset.manuallyEdited = 'true';
+    delete paidInput.dataset.autoFilled;
+    if (type === 'zero') {
+      paidInput.value = 0;
+    } else if (type === 'full') {
+      paidInput.value = total > 0 ? total : 0;
+    }
+    this.calcPartialBalance();
+  },
+
   calcPartialBalance() {
     const qty = Number(document.getElementById('po-qty')?.value) || 0;
     const cost = Number(document.getElementById('po-cost')?.value) || 0;
     const total = qty * cost;
     const paidInput = document.getElementById('po-paid-amount');
-    const paid = Number(paidInput?.value) || 0;
+    let paid = 0;
+    if (paidInput && paidInput.value !== '' && !isNaN(Number(paidInput.value))) {
+      paid = Math.max(0, Number(paidInput.value));
+    } else if (paidInput && paidInput.dataset.manuallyEdited !== 'true') {
+      paid = total;
+    }
     const pending = Math.max(0, total - paid);
     const textEl = document.getElementById('po-partial-pending-text');
     if (textEl) {
@@ -1990,7 +2200,15 @@ window.RawMaterials = {
     const paymentMode = document.getElementById('po-payment-mode')?.value || 'Cash';
     const totalCost = qty * unitCost;
     const paidVal = document.getElementById('po-paid-amount')?.value;
-    const paidAmount = paidVal !== '' && paidVal != null ? Math.max(0, Math.min(totalCost, Number(paidVal) || 0)) : totalCost;
+    const paidInputEl = document.getElementById('po-paid-amount');
+    let paidAmount = 0;
+    if (paidVal !== '' && paidVal != null && !isNaN(Number(paidVal))) {
+      paidAmount = Math.max(0, Math.min(totalCost, Number(paidVal)));
+    } else if (paidInputEl && paidInputEl.dataset.manuallyEdited === 'true') {
+      paidAmount = 0;
+    } else {
+      paidAmount = totalCost;
+    }
     const pending = totalCost - paidAmount;
 
     if (pending > 0 && !supplierId) {
@@ -2416,6 +2634,8 @@ window.RawMaterials = {
   },
 
   async openChocolateModal(activeTab = 'produce') {
+    app.navigate('chocolate', { tab: activeTab });
+    return;
     this._chocActiveTab = activeTab;
     const modalEl = document.getElementById('rm-modal-container');
     if (!modalEl) return;
@@ -2674,7 +2894,6 @@ window.RawMaterials = {
         <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
         <input type="text" id="${rowId}-search" autocomplete="off"
                placeholder="Search material..."
-               onfocus="RawMaterials.openChocMatDropdown('${rowId}')"
                onclick="RawMaterials.openChocMatDropdown('${rowId}')"
                oninput="RawMaterials.filterChocMatDropdown('${rowId}', this.value)"
                onkeydown="RawMaterials.onChocMatSearchKeydown('${rowId}', event)"
@@ -2724,11 +2943,6 @@ window.RawMaterials = {
     this.renderChocRowInputs(rowId);
     this.updateChocMatDropdowns();
     this.calcChocCost();
-
-    setTimeout(() => {
-      this.openChocMatDropdown(rowId);
-      document.getElementById(`${rowId}-search`)?.focus();
-    }, 40);
   },
 
   toggleChocMatDropdown(rowId) {
@@ -2955,7 +3169,7 @@ window.RawMaterials = {
           hint.innerHTML = `⚠️ Insufficient Stock! Only ${this.formatStockDisplay(mat)} available (need ${totalQty.toLocaleString()} ${spec.subUnit})`;
         } else {
           hint.className = 'text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 block';
-          hint.innerHTML = `✓ Consumes ${totalQty.toLocaleString()} ${spec.subUnit} (Stock left: ${(avail - totalQty).toLocaleString()} ${spec.subUnit})`;
+          hint.innerHTML = `✓ Consumes ${totalQty.toLocaleString()} ${spec.subUnit} (Stock left: ${this.formatStockDisplay(mat, avail - totalQty)})`;
         }
       } else {
         hint.classList.add('hidden');

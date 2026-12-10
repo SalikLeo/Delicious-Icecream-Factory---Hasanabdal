@@ -21,6 +21,9 @@ window.ShopSales = {
   isReceivedManuallyEdited: false,
   paymentMethod: 'Cash',
   isCarLoadedVisible: true, // true: View loaded items, false: Hide to save screen space
+  editingDeliveryId: null,
+  editingInvoiceNo: null,
+  originalDeliveryItems: {},
   currentReturnDelivery: null,
   returnDestination: 'car', // 'car' | 'stock'
   returnAdjustmentType: 'cash', // 'cash'
@@ -38,13 +41,46 @@ window.ShopSales = {
       this.cartons = await window.api.getPackedCartons() || [];
       this.shops = await window.api.getShops() || [];
 
+      if (args && (args.editDeliveryId || args.id)) {
+        const deliveryId = args.editDeliveryId || args.id;
+        await this.loadDeliveryForEditing(deliveryId);
+      } else {
+        // Normal New Sale: If previously editing or if items were loaded from an edit, cleanly reset
+        if (this.editingDeliveryId || this.editingInvoiceNo) {
+          this.editingDeliveryId = null;
+          this.editingInvoiceNo = null;
+          this.originalDeliveryItems = {};
+          this.items = [];
+          this.selectedShopId = null;
+          this.discount = 0;
+          this.discountValue = '';
+          this.deductionValue = 0;
+          this.deductionAmount = 0;
+          this.receivedAmount = 0;
+          this.isReceivedManuallyEdited = false;
+          this.paymentMethod = 'Cash';
+        }
+      }
+
       if (!this.selectedCarId && this.cars.length > 0) {
         this.selectedCarId = this.cars[0].id;
+      }
+
+      if (!this.editingDeliveryId && !this.selectedShopId && this.selectedCarId) {
+        const defaultCar = this.cars.find(c => c.id === this.selectedCarId);
+        if (defaultCar && defaultCar.default_shop_id && (this.shops || []).some(s => s.id === Number(defaultCar.default_shop_id))) {
+          this.selectedShopId = Number(defaultCar.default_shop_id);
+        }
       }
 
       if (this.selectedCarId) {
         this.carInventory = await window.api.getCarInventory(this.selectedCarId) || [];
       }
+
+      if (!this.editingDeliveryId && this.items.length === 0 && !this._skipAutoPopulateCar) {
+        this.populateItemsFromCarInventory();
+      }
+      this._skipAutoPopulateCar = false;
 
       if (window.api && window.api.getNextDeliveryInvoiceNo) {
         try {
@@ -59,6 +95,82 @@ window.ShopSales = {
         this.container.innerHTML = `<div class="p-6 text-red-500 font-bold">Error loading shop deliveries: ${e.message}</div>`;
       }
     }
+  },
+
+  async loadDeliveryForEditing(deliveryId) {
+    try {
+      app.showLoading?.();
+      const delivery = await window.api.getShopDelivery(deliveryId);
+      if (!delivery || delivery.error) {
+        app.showAlert({ title: 'Error', message: 'Could not load delivery order to edit.' });
+        return;
+      }
+      this.editingDeliveryId = delivery.id;
+      this.editingInvoiceNo = delivery.invoice_no || `INV-${delivery.id}`;
+      this.selectedCarId = delivery.car_id || (this.cars.length > 0 ? this.cars[0].id : null);
+      this.selectedShopId = delivery.shop_id || null;
+      this.discount = Number(delivery.discount) || 0;
+      this.discountType = delivery.discount_type || 'amount';
+      this.discountValue = (delivery.discount_value !== undefined && delivery.discount_value !== null) ? delivery.discount_value : (delivery.discount || '');
+      this.deductionType = delivery.deduction_type || 'commission';
+      this.deductionRateType = delivery.deduction_rate_type || 'percent';
+      this.deductionValue = Number(delivery.deduction_value) || 0;
+      this.deductionAmount = Number(delivery.deduction_amount) || 0;
+      this.receivedAmount = Number(delivery.received_amount) || 0;
+      this.isReceivedManuallyEdited = true;
+      const rawPm = delivery.payment_method || 'Cash';
+      const splitMatch = rawPm.match(/Cash:\s*Rs\.?\s*([\d,]+)\s*\+\s*Online:\s*Rs\.?\s*([\d,]+)/i);
+      if (splitMatch) {
+        this.paymentMethod = 'Split';
+        this.splitCashAmount = Number(splitMatch[1].replace(/,/g, '')) || 0;
+        this.splitOnlineAmount = Number(splitMatch[2].replace(/,/g, '')) || 0;
+      } else {
+        this.paymentMethod = rawPm.toLowerCase().includes('online') ? 'Online' : 'Cash';
+        this.splitCashAmount = 0;
+        this.splitOnlineAmount = 0;
+      }
+      this.notes = delivery.notes || '';
+
+      this.originalDeliveryItems = {};
+      (delivery.items || []).forEach(it => {
+        this.originalDeliveryItems[it.carton_id] = Number(it.delivered_cartons || it.ordered_cartons) || 0;
+      });
+
+      this.items = (delivery.items || []).map(it => {
+        const qty = Number(it.delivered_cartons || it.ordered_cartons || it.quantity) || 1;
+        const price = Number(it.carton_price) || 0;
+        return {
+          carton_id: it.carton_id,
+          carton_name: it.carton_name,
+          package_type: it.package_type || 'carton',
+          barcode: it.barcode || '',
+          pieces_per_carton: it.pieces_per_carton || 20,
+          quantity: qty,
+          ordered_cartons: qty,
+          delivered_cartons: qty,
+          returned_cartons: Number(it.returned_cartons) || 0,
+          return_destination: it.return_destination || 'car',
+          carton_price: price,
+          original_price: Number(it.carton_sale_price) || price,
+          discount: it.discount || '',
+          discountType: it.discountType || 'flat',
+          line_total: it.line_total !== undefined ? Number(it.line_total) : (qty * price)
+        };
+      });
+    } catch (err) {
+      console.error('Failed to load delivery for editing:', err);
+      app.showAlert({ title: 'Error', message: err.message });
+    } finally {
+      app.hideLoading?.();
+    }
+  },
+
+  cancelEdit() {
+    this.editingDeliveryId = null;
+    this.editingInvoiceNo = null;
+    this.originalDeliveryItems = {};
+    this.resetForm();
+    app.navigate('proposals');
   },
 
   initScannerListener() {
@@ -142,12 +254,22 @@ window.ShopSales = {
     }
 
     this.addToCart(carton);
+    this.searchQuery = '';
+    this.searchResults = [];
+    const dd = document.getElementById('ss-search-dropdown');
+    if (dd) dd.classList.add('hidden');
+    const clearBtn = document.getElementById('ss-search-clear-btn');
+    if (clearBtn) clearBtn.classList.add('hidden');
+
     setTimeout(() => {
       const scanInput = document.getElementById('ss-fast-carton-search');
       if (scanInput) {
         scanInput.value = '';
+        this._suppressSearchFocusDropdown = true;
         scanInput.focus();
       }
+      const dd2 = document.getElementById('ss-search-dropdown');
+      if (dd2) dd2.classList.add('hidden');
     }, 60);
     return true;
   },
@@ -163,10 +285,11 @@ window.ShopSales = {
     const carton = (this.cartons || []).find(c => c.id === cId);
     const whStock = carton ? (Number(carton.factory_carton_stock) || 0) : 0;
     const carStock = this.getItemStock(cId);
+    const origQty = (this.editingDeliveryId && this.originalDeliveryItems && this.originalDeliveryItems[cId]) || 0;
     return {
       carStock,
       whStock,
-      total: carStock + whStock
+      total: carStock + whStock + origQty
     };
   },
 
@@ -264,20 +387,23 @@ window.ShopSales = {
       totalCartons += qty;
     });
 
+    const deductionAmount = this.calculateDeduction(subtotal);
+    this.deductionAmount = deductionAmount;
+    const netTotal = Math.max(0, subtotal - deductionAmount);
+
     let discountAmount = 0;
-    const discVal = Number(this.discountValue !== undefined && this.discountValue !== '' ? this.discountValue : this.discount) || 0;
+    const discVal = (this.discountValue !== undefined && this.discountValue !== null && this.discountValue !== '')
+      ? Math.max(0, Number(this.discountValue) || 0)
+      : 0;
     if (this.discountType === 'percent') {
-      discountAmount = (subtotal * discVal) / 100;
+      discountAmount = (netTotal * discVal) / 100;
     } else {
       discountAmount = discVal;
     }
-    discountAmount = Math.min(subtotal, Math.max(0, discountAmount));
+    discountAmount = Math.min(netTotal, Math.max(0, discountAmount));
     this.discount = discountAmount;
 
-    const baseForDeduction = Math.max(0, subtotal - discountAmount);
-    const deductionAmount = this.calculateDeduction(baseForDeduction);
-    this.deductionAmount = deductionAmount;
-    const totalAmount = Math.max(0, baseForDeduction - deductionAmount);
+    const totalAmount = Math.max(0, netTotal - discountAmount);
     if (!this.isReceivedManuallyEdited && this.items.length > 0) {
       this.receivedAmount = totalAmount;
     } else if (this.items.length === 0) {
@@ -299,18 +425,32 @@ window.ShopSales = {
         <div class="bg-gradient-to-r from-amber-950 via-slate-900 to-slate-900 text-white p-4 px-5 rounded-2xl shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border border-amber-800/40 shrink-0">
           <div>
             <div class="flex items-center gap-2 mb-1">
-              <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-mono text-[11px] font-black">STAGE 5</span>
-              <h2 class="text-xl md:text-2xl font-black tracking-tight text-white">New Sale</h2>
+              <span class="px-2.5 py-0.5 rounded-full ${this.editingDeliveryId ? 'bg-amber-400 text-slate-950 animate-pulse font-black' : 'bg-amber-400 text-slate-950 font-black'} font-mono text-[11px]">
+                ${this.editingDeliveryId ? 'EDITING SALE' : 'STAGE 5'}
+              </span>
+              <h2 class="text-xl md:text-2xl font-black tracking-tight text-white flex items-center gap-2">
+                ${this.editingDeliveryId ? `Edit Sale #${this.editingInvoiceNo}` : 'New Sale'}
+                ${this.editingDeliveryId ? `<span class="text-xs font-bold text-amber-300 bg-amber-950/80 border border-amber-500/50 px-2.5 py-0.5 rounded-lg">Order Modification Mode</span>` : ''}
+              </h2>
             </div>
-            <p class="text-xs text-slate-300 font-medium">Fast sales, barcode scanning, salesman khata, and instant bill printing.</p>
+            <p class="text-xs text-slate-300 font-medium">
+              ${this.editingDeliveryId ? 'Update carton quantities, prices, discounts, salesman khata or delivery vehicle for this order.' : 'Fast sales, barcode scanning, salesman khata, and instant bill printing.'}
+            </p>
           </div>
+          ${this.editingDeliveryId ? `
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="ShopSales.cancelEdit()" class="px-3.5 py-1.5 bg-white/10 hover:bg-white/20 text-white font-bold text-xs rounded-xl border border-white/20 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95">
+                <i data-lucide="x" class="w-3.5 h-3.5 text-rose-400"></i> Cancel Edit
+              </button>
+            </div>
+          ` : ''}
         </div>
 
-        <!-- Top Controls: Vehicle & Salesman Selection -->
-        <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+        <!-- Top Controls: Vehicle & Salesman Selection (70% / 30%) -->
+        <div class="grid grid-cols-1 md:grid-cols-10 gap-4 relative z-30">
           
-          <!-- Car Selection (5 cols) -->
-          <div class="md:col-span-6 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+          <!-- Car Selection (70%) -->
+          <div class="md:col-span-7 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
             <div class="flex items-center justify-between pb-2 border-b border-slate-100">
               <label class="text-xs font-black uppercase text-slate-700 flex items-center gap-1.5">
                 <i data-lucide="truck" class="w-4 h-4 text-blue-600"></i> Delivering Vehicle / Car *
@@ -348,18 +488,18 @@ window.ShopSales = {
             </select>
 
             <!-- Quick In-Car Stock Pill List with Interactive Checkboxes -->
-            <div class="p-2.5 bg-blue-50/60 rounded-xl border border-blue-100 text-xs">
-              <div class="flex items-center justify-between mb-1.5 flex-wrap gap-2">
+            <div class="p-2 bg-blue-50/60 rounded-xl border border-blue-100 text-xs">
+              <div class="flex items-center justify-between mb-1 flex-wrap gap-1.5">
                 <div class="flex items-center gap-2">
                   <span class="text-[10px] font-black uppercase text-blue-900 tracking-wider">Loaded In This Car:</span>
                   <div class="inline-flex items-center bg-blue-100/80 p-0.5 rounded-lg border border-blue-200/90 shadow-2xs select-none" role="group">
                     <button type="button" onclick="ShopSales.setCarLoadedView('view')" id="ss-car-toggle-view"
-                            class="flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] transition-all cursor-pointer ${this.isCarLoadedVisible !== false ? 'bg-blue-600 text-white font-black shadow-2xs' : 'text-blue-700 hover:text-blue-900 font-bold'}">
+                            class="flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] transition-all cursor-pointer ${this.isCarLoadedVisible !== false ? 'bg-blue-600 text-white font-black shadow-2xs' : 'text-blue-700 hover:text-blue-900 font-bold'}">
                       <i data-lucide="eye" class="w-3 h-3"></i>
                       <span>View</span>
                     </button>
                     <button type="button" onclick="ShopSales.setCarLoadedView('hide')" id="ss-car-toggle-hide"
-                            class="flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] transition-all cursor-pointer ${this.isCarLoadedVisible === false ? 'bg-slate-700 text-white font-black shadow-2xs' : 'text-blue-700 hover:text-blue-900 font-bold'}">
+                            class="flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] transition-all cursor-pointer ${this.isCarLoadedVisible === false ? 'bg-slate-700 text-white font-black shadow-2xs' : 'text-blue-700 hover:text-blue-900 font-bold'}">
                       <i data-lucide="eye-off" class="w-3 h-3"></i>
                       <span>Hide</span>
                     </button>
@@ -369,43 +509,32 @@ window.ShopSales = {
                   <button type="button" onclick="ShopSales.openQuickLoadCarModal()" class="text-[10px] text-blue-700 hover:text-blue-900 font-black underline cursor-pointer">+ Load More</button>
                 </div>
               </div>
-              <div id="ss-car-loaded-body" class="${this.isCarLoadedVisible !== false ? '' : 'hidden'} space-y-1.5">
-                <div class="text-[10px] text-blue-600 font-bold">Select quantity to add in sale (rest remain in car)</div>
-                <div id="ss-car-loaded-pills" class="flex flex-wrap gap-2">
+              <div id="ss-car-loaded-body" class="${this.isCarLoadedVisible !== false ? '' : 'hidden'} space-y-1">
+                <div class="text-[9.5px] text-blue-600 font-bold">Select quantity to add in sale (rest remain in car)</div>
+                <div id="ss-car-loaded-pills" class="grid grid-cols-1 xl:grid-cols-2 gap-1.5 max-h-[160px] overflow-y-auto custom-scrollbar pr-0.5">
                   ${this.renderLoadedCarPillsHtml()}
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Salesman Selection (6 cols) -->
-          <div class="md:col-span-6 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+          <!-- Salesman Selection (30%) -->
+          <div class="md:col-span-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3 relative z-30">
             <div class="flex items-center justify-between pb-2 border-b border-slate-100">
               <label class="text-xs font-black uppercase text-slate-700 flex items-center gap-1.5">
                 <i data-lucide="user-check" class="w-4 h-4 text-amber-600"></i> Salesman *
               </label>
-              <div class="flex items-center gap-2">
-                ${activeShop ? `
-                  <button type="button" onclick="ShopSales.openQuickEditShopModal(${activeShop.id})" 
-                          class="text-[11px] font-black text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200/80 px-2.5 py-1 rounded-lg cursor-pointer flex items-center gap-1 transition-all shadow-2xs" title="Edit this salesman's profile and name">
-                    <i data-lucide="edit-3" class="w-3.5 h-3.5 text-amber-600"></i> Edit Salesman
-                  </button>
-                ` : ''}
-                <button type="button" onclick="ShopSales.openQuickAddShopModal()" class="text-[11px] font-black text-amber-600 hover:text-amber-700 cursor-pointer flex items-center gap-1">
-                  <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Salesman
-                </button>
-              </div>
             </div>
 
             <div class="flex items-center gap-2">
-              <div class="relative flex-1 dropdown-wrap" id="ss-shop-wrap">
+              <div class="relative flex-1 dropdown-wrap z-40" id="ss-shop-wrap">
                 <input type="hidden" id="ss-shop-id" value="${activeShop ? activeShop.id : ''}">
                 <div class="relative">
                   <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
                   <input type="text" id="ss-shop-search" autocomplete="off"
                          placeholder="Search or choose registered salesman..."
                          value="${activeShop ? `${activeShop.name}${activeShop.owner_name ? ` (${activeShop.owner_name})` : ''}` : ''}"
-                         onfocus="this.select(); ShopSales.openShopDropdown()"
+                         onfocus="this.select()"
                          onclick="ShopSales.openShopDropdown()"
                          oninput="ShopSales.filterShopDropdown(this.value)"
                          onkeydown="ShopSales.onShopKeydown(event)"
@@ -416,7 +545,7 @@ window.ShopSales = {
                   </button>
                 </div>
                 <!-- Floating Searchable Dropdown -->
-                <div id="ss-shop-dropdown" class="search-dropdown absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden hidden max-h-56 overflow-y-auto z-[1300] divide-y divide-slate-100">
+                <div id="ss-shop-dropdown" class="search-dropdown absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden hidden max-h-56 overflow-y-auto z-[2000] divide-y divide-slate-100">
                 </div>
               </div>
               ${activeShop ? `
@@ -433,9 +562,6 @@ window.ShopSales = {
                 <div>
                   <div class="flex items-center gap-1.5">
                     <span class="text-[10px] font-black uppercase text-amber-900 block">Salesman Contact &amp; Area:</span>
-                    <button type="button" onclick="ShopSales.openQuickEditShopModal(${activeShop.id})" class="text-[10px] font-bold text-amber-700 hover:underline flex items-center gap-0.5 cursor-pointer" title="Edit salesman name and details">
-                      <i data-lucide="edit-2" class="w-2.5 h-2.5"></i> Edit
-                    </button>
                   </div>
                   <span class="font-bold text-slate-700">${activeShop.phone ? (window.app && app.formatPhone ? app.formatPhone(activeShop.phone) : activeShop.phone) : 'No Phone'} • ${activeShop.address || activeShop.city || 'Local Area'}</span>
                 </div>
@@ -460,10 +586,10 @@ window.ShopSales = {
         </div>
 
         <!-- Middle: Product Fast Search & Al-Baari Style Invoice Items Table -->
-        <div class="space-y-3">
+        <div class="space-y-3 relative z-20">
           
           <!-- Product Search Box with Instant Autocomplete Dropdown & Barcode Ready -->
-          <div class="relative shrink-0 z-20" id="ss-search-container">
+          <div class="relative shrink-0 z-40" id="ss-search-container">
             <div class="relative bg-white rounded-xl shadow-xs border-2 border-amber-400 focus-within:ring-3 focus-within:ring-amber-100 transition-all">
               <i data-lucide="scan-barcode" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-amber-500"></i>
               <input type="text" 
@@ -494,13 +620,13 @@ window.ShopSales = {
             </div>
 
             <!-- Autocomplete Dropdown List -->
-            <div id="ss-search-dropdown" class="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden hidden max-h-[360px] overflow-y-auto z-50">
+            <div id="ss-search-dropdown" class="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden hidden max-h-[360px] overflow-y-auto z-[1500]">
               <!-- Injected dynamically via renderSearchDropdown() -->
             </div>
           </div>
 
           <!-- Items Table (Al-Baari Design) -->
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col relative z-10">
             
             <!-- Table Header Bar -->
             <div class="px-3.5 py-2 border-b border-slate-100 bg-slate-50 flex justify-between items-center shrink-0 flex-wrap gap-2">
@@ -525,18 +651,36 @@ window.ShopSales = {
                   <span class="text-slate-900 font-black text-xs uppercase tabular-nums font-mono">#${this.nextInvoiceNo || '1'}</span>
                 </div>
 
-                <!-- Payment Method (Cash / Online) -->
-                <div class="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2 py-0.5 shadow-2xs">
+                <!-- Payment Method (Cash / Online / Split) -->
+                <div class="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2 py-0.5 shadow-2xs flex-wrap">
                   <span class="text-xs font-bold text-slate-500">Method:</span>
                   <div class="flex bg-slate-100 p-0.5 rounded-md border border-slate-200">
                     <button type="button" id="btn-method-cash" onclick="ShopSales.setPaymentMethod('Cash')"
-                            class="px-2.5 py-0.5 text-[11px] font-black rounded transition-all cursor-pointer ${this.paymentMethod !== 'Online' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
+                            class="px-2 py-0.5 text-[11px] font-black rounded transition-all cursor-pointer ${this.paymentMethod === 'Cash' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
                       CASH
                     </button>
                     <button type="button" id="btn-method-online" onclick="ShopSales.setPaymentMethod('Online')"
-                            class="px-2.5 py-0.5 text-[11px] font-black rounded transition-all cursor-pointer ${this.paymentMethod === 'Online' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-indigo-600'}">
+                            class="px-2 py-0.5 text-[11px] font-black rounded transition-all cursor-pointer ${this.paymentMethod === 'Online' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-indigo-600'}">
                       ONLINE
                     </button>
+                    <button type="button" id="btn-method-split" onclick="ShopSales.setPaymentMethod('Split')"
+                            class="px-2 py-0.5 text-[11px] font-black rounded transition-all cursor-pointer ${this.paymentMethod === 'Split' ? 'bg-purple-600 text-white shadow-xs' : 'text-slate-600 hover:text-purple-700'}">
+                      BOTH
+                    </button>
+                  </div>
+                  <div id="ss-split-inputs" class="flex items-center gap-1.5 ${this.paymentMethod === 'Split' ? '' : 'hidden'}">
+                    <div class="flex items-center gap-1 bg-slate-50 border border-slate-300 rounded-md px-1.5 py-0.5">
+                      <span class="text-[10px] font-black text-slate-600">Cash:</span>
+                      <input type="number" min="0" step="any" id="ss-split-cash" value="${this.splitCashAmount || ''}" placeholder="0"
+                             oninput="ShopSales.onSplitPaymentChange('cash')"
+                             class="w-16 bg-transparent text-right text-[11px] font-black text-slate-900 outline-none tabular-nums">
+                    </div>
+                    <div class="flex items-center gap-1 bg-indigo-50/70 border border-indigo-300 rounded-md px-1.5 py-0.5">
+                      <span class="text-[10px] font-black text-indigo-800">Online:</span>
+                      <input type="number" min="0" step="any" id="ss-split-online" value="${this.splitOnlineAmount || ''}" placeholder="0"
+                             oninput="ShopSales.onSplitPaymentChange('online')"
+                             class="w-16 bg-transparent text-right text-[11px] font-black text-indigo-950 outline-none tabular-nums">
+                    </div>
                   </div>
                 </div>
               </div>
@@ -545,15 +689,15 @@ window.ShopSales = {
             <!-- Table Body -->
             <div class="overflow-x-auto min-h-[160px]">
               <table class="w-full text-left border-collapse" id="ss-cart-table">
-                <thead class="bg-slate-100 sticky top-0 z-10 border-b border-slate-300 text-[10px] font-black text-slate-600 uppercase tracking-wider">
-                  <tr>
-                    <th class="py-1.5 px-2 w-10 text-center border-r border-slate-300">#</th>
-                    <th class="py-1.5 px-3 border-r border-slate-300">Item Description</th>
-                    <th class="py-1.5 px-2 w-28 text-center border-r border-slate-300">Qty</th>
-                    <th class="py-1.5 px-2 w-28 text-right border-r border-slate-300">Rate (Rs.)</th>
-                    <th class="py-1.5 px-2 w-32 text-center border-r border-slate-300">Discount</th>
-                    <th class="py-1.5 px-3 w-28 text-right border-r border-slate-300">Line Total</th>
-                    <th class="py-1.5 px-2 w-16 text-center">Action</th>
+                <thead class="bg-amber-100 sticky top-0 z-10 border-b-2 border-amber-300 text-[11px] font-black text-amber-950 uppercase tracking-wider select-none shadow-xs">
+                  <tr class="bg-amber-100 border-b-2 border-amber-300">
+                    <th class="bg-amber-100 py-2 px-2 w-10 text-center border-r border-amber-200 text-amber-950 font-black">#</th>
+                    <th class="bg-amber-100 py-2 px-3 border-r border-amber-200 text-amber-950 font-black">Item Description</th>
+                    <th class="bg-amber-100 py-2 px-2 w-28 text-center border-r border-amber-200 text-amber-950 font-black">Qty</th>
+                    <th class="bg-amber-100 py-2 px-2 w-28 text-right border-r border-amber-200 text-amber-950 font-black">Rate (Rs.)</th>
+                    <th class="bg-amber-100 py-2 px-2 w-32 text-center border-r border-amber-200 text-amber-950 font-black">Discount</th>
+                    <th class="bg-amber-100 py-2 px-3 w-28 text-right border-r border-amber-200 text-amber-950 font-black">Line Total</th>
+                    <th class="bg-amber-100 py-2 px-2 w-16 text-center text-amber-950 font-black">Action</th>
                   </tr>
                 </thead>
                 <tbody id="ss-cart-tbody" class="divide-y divide-slate-200 border-b border-slate-200">
@@ -588,15 +732,50 @@ window.ShopSales = {
           </div>
 
           <!-- Subtotal -->
-          <div class="bg-slate-50/90 border border-slate-200/90 rounded-xl px-2.5 py-1 h-[48px] w-[130px] flex flex-col justify-between shrink-0 shadow-2xs">
+          <div class="bg-slate-50/90 border border-slate-200/90 rounded-xl px-2.5 py-1 h-[48px] w-[125px] flex flex-col justify-between shrink-0 shadow-2xs">
             <div class="flex items-center justify-between gap-1 text-[11px] font-black uppercase text-slate-500 tracking-wider leading-none">
               <span>Subtotal</span>
             </div>
-            <div id="ss-subtotal-val" class="text-[15.5px] font-black text-slate-900 font-mono tabular-nums leading-none whitespace-nowrap">Rs. ${Math.round(subtotal).toLocaleString()}</div>
+            <div id="ss-subtotal-val" class="text-[15px] font-black text-slate-900 font-mono tabular-nums leading-none whitespace-nowrap">Rs. ${Math.round(subtotal).toLocaleString()}</div>
           </div>
 
-          <!-- Discount (Rs. or %) -->
-          <div class="bg-slate-50/90 border border-slate-200/90 hover:border-slate-300 focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-100 rounded-xl px-2 py-1 h-[48px] w-[130px] flex flex-col justify-between shrink-0 transition-all shadow-2xs">
+          <!-- Commission / Expense Deduction Card -->
+          <div id="ss-deduction-card" class="rounded-xl px-2.5 py-1 h-[48px] w-[175px] flex flex-col justify-between shrink-0 transition-all shadow-2xs ${this.deductionType === 'commission' ? 'bg-amber-50/70 border border-amber-300 focus-within:border-amber-500 focus-within:ring-2 focus-within:ring-amber-200/60' : 'bg-rose-50/70 border border-rose-300 focus-within:border-rose-500 focus-within:ring-2 focus-within:ring-rose-200/60'}">
+            <div class="flex items-center justify-between gap-1 leading-none">
+              <div class="inline-flex p-0.5 bg-white/90 rounded border border-slate-200 shadow-2xs text-[10px] leading-none shrink-0">
+                <button type="button" onclick="ShopSales.setDeductionType('commission')" id="ss-ded-type-comm"
+                        class="px-1.5 py-0.5 rounded font-black transition-all cursor-pointer leading-none text-[10px] ${this.deductionType === 'commission' ? 'bg-amber-500 text-slate-950 shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-bold'}">Comm.</button>
+                <button type="button" onclick="ShopSales.setDeductionType('expense')" id="ss-ded-type-exp"
+                        class="px-1.5 py-0.5 rounded font-black transition-all cursor-pointer leading-none text-[10px] ${this.deductionType === 'expense' ? 'bg-rose-500 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-bold'}">Exp.</button>
+              </div>
+              <span id="ss-deduction-badge" class="text-[10px] font-mono font-black text-rose-700 bg-rose-100/90 border border-rose-300/80 px-1.5 py-0.5 rounded shadow-2xs leading-none whitespace-nowrap">
+                -Rs. ${Math.round(deductionAmount).toLocaleString()}
+              </span>
+            </div>
+            <div class="flex items-center gap-1.5 leading-none">
+              <div class="inline-flex p-0.5 bg-white/90 rounded border border-slate-200 shadow-2xs text-[10px] leading-none shrink-0">
+                <button type="button" onclick="ShopSales.setDeductionRateType('percent')" id="ss-ded-rate-pct"
+                        class="px-1 py-0.5 rounded font-black transition-all cursor-pointer leading-none text-[10px] ${this.deductionRateType === 'percent' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-bold'}">%</button>
+                <button type="button" onclick="ShopSales.setDeductionRateType('amount')" id="ss-ded-rate-amt"
+                        class="px-1 py-0.5 rounded font-black transition-all cursor-pointer leading-none text-[10px] ${this.deductionRateType === 'amount' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-bold'}">Rs.</button>
+              </div>
+              <input type="number" min="0" step="any" id="ss-deduction-val-input" value="${this.deductionValue || ''}"
+                     oninput="ShopSales.onDeductionValueChange(this.value)"
+                     placeholder="0"
+                     class="w-full min-w-0 bg-transparent text-right text-slate-900 font-black text-[15px] outline-none tabular-nums font-mono p-0 leading-none h-4.5">
+            </div>
+          </div>
+
+          <!-- Net Total (Subtotal - Comm/Exp) -->
+          <div class="bg-slate-50/90 border border-slate-200/90 rounded-xl px-2.5 py-1 h-[48px] w-[125px] flex flex-col justify-between shrink-0 shadow-2xs">
+            <div class="flex items-center justify-between gap-1 text-[11px] font-black uppercase text-slate-500 tracking-wider leading-none">
+              <span>Net Total</span>
+            </div>
+            <div id="ss-net-total-val" class="text-[15px] font-black text-slate-900 font-mono tabular-nums leading-none whitespace-nowrap">Rs. ${Math.round(netTotal).toLocaleString()}</div>
+          </div>
+
+          <!-- Discount (Rs. or %) - Applied on Net Total -->
+          <div class="bg-slate-50/90 border border-slate-200/90 hover:border-slate-300 focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-100 rounded-xl px-2 py-1 h-[48px] w-[135px] flex flex-col justify-between shrink-0 transition-all shadow-2xs">
             <div class="flex items-center justify-between gap-1 leading-none">
               <span class="text-[11px] font-black uppercase text-slate-500 tracking-wider leading-none">Discount</span>
               <span id="ss-discount-badge" class="text-[10px] font-mono font-black text-amber-700 bg-amber-100/90 border border-amber-300/80 px-1 py-0.5 rounded shadow-2xs leading-none" style="display: ${this.discountType === 'percent' && discountAmount > 0 ? 'inline-block' : 'none'}">
@@ -612,62 +791,35 @@ window.ShopSales = {
               </div>
               <input type="number" min="0" ${this.discountType === 'percent' ? 'max="100"' : ''} step="any" id="ss-discount-input" 
                      placeholder="0"
-                     value="${this.discountValue !== undefined && this.discountValue !== '' ? this.discountValue : (this.discount ? this.discount : '')}" 
+                     value="${this.discountValue !== undefined && this.discountValue !== null ? this.discountValue : ''}" 
                      oninput="ShopSales.onDiscountValueChange(this.value)"
-                     class="w-full min-w-0 bg-transparent text-right text-slate-900 font-black text-[16px] outline-none tabular-nums font-mono p-0 placeholder:text-slate-400 leading-none">
+                     class="w-full min-w-0 bg-transparent text-right text-slate-900 font-black text-[15px] outline-none tabular-nums font-mono p-0 placeholder:text-slate-400 leading-none">
             </div>
           </div>
 
-          <!-- Commission / Expense Deduction Card -->
-          <div id="ss-deduction-card" class="rounded-xl px-2.5 py-1 h-[48px] w-[180px] flex flex-col justify-between shrink-0 transition-all shadow-2xs ${this.deductionType === 'commission' ? 'bg-amber-50/70 border border-amber-300 focus-within:border-amber-500 focus-within:ring-2 focus-within:ring-amber-200/60' : 'bg-rose-50/70 border border-rose-300 focus-within:border-rose-500 focus-within:ring-2 focus-within:ring-rose-200/60'}">
+          <!-- Total Bill (Hero Highlight) -->
+          <div class="bg-gradient-to-br from-amber-500 to-amber-600 text-slate-950 border border-amber-500/80 rounded-xl px-2.5 py-1 h-[48px] w-[130px] flex flex-col justify-between shrink-0 shadow-sm">
             <div class="flex items-center justify-between gap-1 leading-none">
-              <div class="inline-flex p-0.5 bg-white/90 rounded border border-slate-200 shadow-2xs text-[10.5px] leading-none shrink-0">
-                <button type="button" onclick="ShopSales.setDeductionType('commission')" id="ss-ded-type-comm"
-                        class="px-1.5 py-0.5 rounded font-black transition-all cursor-pointer leading-none text-[10.5px] ${this.deductionType === 'commission' ? 'bg-amber-500 text-slate-950 shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-bold'}">Comm.</button>
-                <button type="button" onclick="ShopSales.setDeductionType('expense')" id="ss-ded-type-exp"
-                        class="px-1.5 py-0.5 rounded font-black transition-all cursor-pointer leading-none text-[10.5px] ${this.deductionType === 'expense' ? 'bg-rose-500 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-bold'}">Exp.</button>
-              </div>
-              <span id="ss-deduction-badge" class="text-[10.5px] font-mono font-black text-rose-700 bg-rose-100/90 border border-rose-300/80 px-1.5 py-0.5 rounded shadow-2xs leading-none whitespace-nowrap">
-                -Rs. ${Math.round(deductionAmount).toLocaleString()}
-              </span>
-            </div>
-            <div class="flex items-center gap-1.5 leading-none">
-              <div class="inline-flex p-0.5 bg-white/90 rounded border border-slate-200 shadow-2xs text-[10.5px] leading-none shrink-0">
-                <button type="button" onclick="ShopSales.setDeductionRateType('percent')" id="ss-ded-rate-pct"
-                        class="px-1 py-0.5 rounded font-black transition-all cursor-pointer leading-none text-[10.5px] ${this.deductionRateType === 'percent' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-bold'}">%</button>
-                <button type="button" onclick="ShopSales.setDeductionRateType('amount')" id="ss-ded-rate-amt"
-                        class="px-1 py-0.5 rounded font-black transition-all cursor-pointer leading-none text-[10.5px] ${this.deductionRateType === 'amount' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-bold'}">Rs.</button>
-              </div>
-              <input type="number" min="0" step="any" id="ss-deduction-val-input" value="${this.deductionValue || ''}"
-                     oninput="ShopSales.onDeductionValueChange(this.value)"
-                     placeholder="0"
-                     class="w-full min-w-0 bg-transparent text-right text-slate-900 font-black text-[16px] outline-none tabular-nums font-mono p-0 leading-none h-4.5">
-            </div>
-          </div>
-
-          <!-- Net Total (Hero Highlight) -->
-          <div class="bg-gradient-to-br from-amber-500 to-amber-600 text-slate-950 border border-amber-500/80 rounded-xl px-2.5 py-1 h-[48px] w-[135px] flex flex-col justify-between shrink-0 shadow-sm">
-            <div class="flex items-center justify-between gap-1 leading-none">
-              <span class="text-[11px] font-black uppercase tracking-wider text-amber-950 whitespace-nowrap">Net Total</span>
+              <span class="text-[11px] font-black uppercase tracking-wider text-amber-950 whitespace-nowrap">Total Bill</span>
               <span class="w-1.5 h-1.5 rounded-full bg-slate-950 animate-pulse"></span>
             </div>
-            <div id="ss-net-total-val" class="text-[15.5px] font-black text-slate-950 font-mono tabular-nums leading-none whitespace-nowrap">Rs. ${Math.round(totalAmount).toLocaleString()}</div>
+            <div id="ss-total-bill-val" class="text-[15.5px] font-black text-slate-950 font-mono tabular-nums leading-none whitespace-nowrap">Rs. ${Math.round(totalAmount).toLocaleString()}</div>
           </div>
 
           <!-- Received Input -->
-          <div class="bg-emerald-50/80 border border-emerald-300 hover:border-emerald-400 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-100 rounded-xl px-2.5 py-1 h-[48px] w-[130px] flex flex-col justify-between shrink-0 transition-all shadow-2xs">
+          <div class="bg-emerald-50/80 border border-emerald-300 hover:border-emerald-400 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-100 rounded-xl px-2.5 py-1 h-[48px] w-[125px] flex flex-col justify-between shrink-0 transition-all shadow-2xs">
             <div class="flex items-center justify-between gap-1 leading-none">
               <span class="text-[11px] font-black uppercase text-emerald-900 tracking-normal whitespace-nowrap">Received</span>
               <button type="button" onclick="ShopSales.setFullPayment()" class="text-[9.5px] font-black uppercase tracking-tight text-emerald-800 hover:text-emerald-950 bg-emerald-100/90 hover:bg-emerald-200/90 border border-emerald-300/60 px-1.5 py-[1px] rounded transition-colors cursor-pointer shrink-0 leading-tight" title="Auto-fill Full Amount">Full</button>
             </div>
             <div class="flex items-center gap-1">
-              <span class="text-[12px] font-black text-emerald-700 font-mono">Rs.</span>
+              <span class="text-[11px] font-black text-emerald-700 font-mono">Rs.</span>
               <input type="number" min="0" max="${totalAmount}" step="any" id="ss-received-input" value="${this.receivedAmount}"
                      oninput="ShopSales.onReceivedChange(this.value)"
                      onchange="ShopSales.onReceivedChange(this.value)"
                      onblur="if (!this.value) { this.value = ShopSales.receivedAmount; }"
                      placeholder="0"
-                     class="w-full min-w-0 bg-transparent text-right text-emerald-950 font-black text-[16px] outline-none tabular-nums font-mono p-0 leading-none">
+                     class="w-full min-w-0 bg-transparent text-right text-emerald-950 font-black text-[15px] outline-none tabular-nums font-mono p-0 leading-none">
             </div>
           </div>
 
@@ -676,17 +828,17 @@ window.ShopSales = {
             <div class="flex items-center justify-between gap-1 text-[11px] font-black uppercase text-slate-500 tracking-wider leading-none">
               <span>Balance</span>
             </div>
-            <div id="ss-rem-balance-val" class="text-[15.5px] font-black font-mono tabular-nums leading-none whitespace-nowrap ${remainingBill > 0 ? 'text-rose-600' : 'text-emerald-600'}">
+            <div id="ss-rem-balance-val" class="text-[15px] font-black font-mono tabular-nums leading-none whitespace-nowrap ${remainingBill > 0 ? 'text-rose-600' : 'text-emerald-600'}">
               Rs. ${Math.round(remainingBill).toLocaleString()}
             </div>
           </div>
 
-          <!-- Complete Sale Button -->
+          <!-- Complete / Update Sale Button -->
           <button type="button" id="ss-submit-btn" onclick="ShopSales.submitSaleAndPrint()"
                   ${this.items.length === 0 ? 'disabled' : ''}
-                  class="h-[48px] px-5 ${this.items.length === 0 ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60' : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-md hover:shadow-lg cursor-pointer active:scale-95'} font-black text-xs rounded-xl flex items-center justify-center gap-2 transition-all shrink-0 whitespace-nowrap">
-            <i data-lucide="printer" class="w-4 h-4"></i>
-            <span>Complete &amp; Print</span>
+                  class="h-[48px] px-5 ${this.items.length === 0 ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60' : (this.editingDeliveryId ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-md hover:shadow-lg cursor-pointer active:scale-95' : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-md hover:shadow-lg cursor-pointer active:scale-95')} font-black text-xs rounded-xl flex items-center justify-center gap-2 transition-all shrink-0 whitespace-nowrap">
+            <i data-lucide="${this.editingDeliveryId ? 'check-circle' : 'printer'}" class="w-4 h-4"></i>
+            <span>${this.editingDeliveryId ? 'Update &amp; Print Sale' : 'Complete &amp; Print'}</span>
           </button>
 
         </div>
@@ -707,7 +859,48 @@ window.ShopSales = {
 
   onCarChange(carId) {
     this.selectedCarId = Number(carId);
+    if (!this.editingDeliveryId) {
+      this.items = [];
+      const car = (this.cars || []).find(c => c.id === this.selectedCarId);
+      if (car && car.default_shop_id && (this.shops || []).some(s => s.id === Number(car.default_shop_id))) {
+        this.selectedShopId = Number(car.default_shop_id);
+      } else {
+        this.selectedShopId = null;
+      }
+    }
     this.loadData();
+  },
+
+  populateItemsFromCarInventory() {
+    const loadedCarItems = (this.carInventory || []).filter(it => (Number(it.cartons_loaded) || 0) > 0);
+    if (loadedCarItems.length === 0) return;
+
+    loadedCarItems.forEach(it => {
+      const cId = Number(it.carton_id);
+      const carton = (this.cartons || []).find(c => c.id === cId);
+      if (!carton) return;
+      if (this.items.some(x => x.carton_id === cId)) return;
+
+      const qty = Number(it.cartons_loaded) || 0;
+      const price = Number(carton.carton_sale_price) || 0;
+      this.items.push({
+        carton_id: carton.id,
+        item_id: carton.item_id,
+        carton_name: carton.carton_name,
+        package_type: carton.package_type || 'carton',
+        pieces_per_carton: carton.pieces_per_carton || 1,
+        quantity: qty,
+        delivered_cartons: qty,
+        ordered_cartons: qty,
+        returned_cartons: 0,
+        return_destination: 'car',
+        carton_price: price,
+        original_price: price,
+        discount: '',
+        discountType: 'flat',
+        line_total: qty * price
+      });
+    });
   },
 
   setCarLoadedView(val) {
@@ -919,26 +1112,24 @@ window.ShopSales = {
 
       return `
         <div id="pill-card-${it.carton_id}"
-             class="inline-flex items-center flex-wrap gap-2 px-2.5 py-1.5 rounded-xl border transition-all shadow-2xs ${inSaleQty > 0 ? 'bg-white border-blue-400 ring-2 ring-blue-100 shadow-xs' : 'bg-white/95 border-slate-200 hover:border-slate-300'}">
+             class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg border transition-all shadow-2xs w-full ${inSaleQty > 0 ? 'bg-white border-blue-400 ring-1 ring-blue-200 shadow-xs' : 'bg-white/95 border-slate-200 hover:border-slate-300'}">
           
           <!-- Carton Name & Loaded Badge -->
-          <div class="flex items-center gap-1.5">
-            <span class="font-black text-slate-900 text-xs truncate max-w-[155px]" title="${it.carton_name}">${it.carton_name}</span>
-            <span class="text-[10px] font-black text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded-md tabular-nums" title="Currently in car: ${it.cartons_loaded} ${unitsAbbr} | Factory Stock: ${stockInfo.whStock} | Total: ${maxAllowed}">
+          <div class="flex items-center gap-1 min-w-0 flex-1">
+            <span class="font-black text-slate-900 text-[11px] truncate" title="${it.carton_name}">${it.carton_name}</span>
+            <span class="text-[9.5px] font-black text-blue-700 bg-blue-50 border border-blue-200 px-1 py-0 rounded tabular-nums shrink-0" title="Currently in car: ${it.cartons_loaded} ${unitsAbbr} | Factory Stock: ${stockInfo.whStock} | Total: ${maxAllowed}">
               ${it.cartons_loaded} in car
             </span>
           </div>
 
-          <span class="text-slate-300 font-light select-none">|</span>
-
-          <!-- In-Sale Stepper / Selector with strict maxAllowed -->
-          <div class="flex items-center gap-1">
-            <span class="text-[10px] font-black text-slate-500 uppercase tracking-tight">In Sale:</span>
-            <div class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 overflow-hidden shadow-2xs">
+          <!-- Controls Group (Aligned Right) -->
+          <div class="flex items-center gap-1 shrink-0">
+            <!-- In-Sale Stepper / Selector with strict maxAllowed -->
+            <div class="inline-flex items-center rounded-md border border-slate-300 bg-slate-50 overflow-hidden shadow-2xs">
               <button type="button" 
                       id="pill-dec-${it.carton_id}"
                       onclick="ShopSales.changeCarPillQty(${it.carton_id}, -1)" 
-                      class="w-6 h-6 flex items-center justify-center font-black text-slate-700 hover:bg-slate-200 active:scale-90 transition-all text-xs cursor-pointer select-none border-r border-slate-200 disabled:opacity-25 disabled:cursor-not-allowed"
+                      class="w-5 h-5 flex items-center justify-center font-black text-slate-700 hover:bg-slate-200 active:scale-90 transition-all text-[11px] cursor-pointer select-none border-r border-slate-200 disabled:opacity-25 disabled:cursor-not-allowed"
                       ${inSaleQty <= 0 ? 'disabled' : ''}
                       title="Decrease sale quantity (leaves more in car)">−</button>
 
@@ -949,33 +1140,33 @@ window.ShopSales = {
                      value="${inSaleQty}"
                      onchange="ShopSales.setCarPillQty(${it.carton_id}, this.value)"
                      oninput="ShopSales.setCarPillQty(${it.carton_id}, this.value, true)"
-                     class="w-10 h-6 text-center font-black text-xs text-slate-900 bg-white outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-400 tabular-nums"
+                     class="w-8 h-5 text-center font-black text-[11px] text-slate-900 bg-white outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-400 tabular-nums"
                      title="Max available: ${maxAllowed} ${unitsAbbr} (${it.cartons_loaded} in car + ${stockInfo.whStock} in factory stock)">
 
               <button type="button" 
                       id="pill-inc-${it.carton_id}"
                       onclick="ShopSales.changeCarPillQty(${it.carton_id}, 1)" 
-                      class="w-6 h-6 flex items-center justify-center font-black text-slate-700 hover:bg-slate-200 active:scale-90 transition-all text-xs cursor-pointer select-none border-l border-slate-200 disabled:opacity-25 disabled:cursor-not-allowed"
+                      class="w-5 h-5 flex items-center justify-center font-black text-slate-700 hover:bg-slate-200 active:scale-90 transition-all text-[11px] cursor-pointer select-none border-l border-slate-200 disabled:opacity-25 disabled:cursor-not-allowed"
                       ${inSaleQty >= maxAllowed ? 'disabled' : ''}
                       title="Add 1 more (Max ${maxAllowed} ${unitsAbbr})">+</button>
             </div>
-            <span class="text-[10px] text-slate-500 font-bold">${unitsAbbr}</span>
+            <span class="text-[9.5px] text-slate-500 font-bold w-9 truncate">${unitsAbbr}</span>
+
+            <!-- Quick All Car Button -->
+            <button type="button" 
+                    id="pill-all-${it.carton_id}"
+                    onclick="ShopSales.setCarPillQty(${it.carton_id}, ${it.cartons_loaded})" 
+                    class="px-1.5 py-0 h-5 text-[9.5px] font-black rounded border transition-all cursor-pointer ${isAllCarSold ? 'bg-blue-600 text-white border-blue-600 shadow-2xs' : 'bg-slate-100 hover:bg-blue-50 text-blue-700 border-slate-200'}"
+                    title="Add all ${it.cartons_loaded} loaded car ${unitsAbbr} to current sale">
+              All
+            </button>
+
+            <!-- Remaining in Car Badge -->
+            <span id="pill-remain-${it.carton_id}" 
+                  class="text-[9.5px] font-black px-1.5 py-0 rounded tabular-nums min-w-[76px] text-center ${remainClass}">
+              ${remainText}
+            </span>
           </div>
-
-          <!-- Quick All Car Button -->
-          <button type="button" 
-                  id="pill-all-${it.carton_id}"
-                  onclick="ShopSales.setCarPillQty(${it.carton_id}, ${it.cartons_loaded})" 
-                  class="px-1.5 py-0.5 text-[10px] font-black rounded border transition-all cursor-pointer ${isAllCarSold ? 'bg-blue-600 text-white border-blue-600 shadow-2xs' : 'bg-slate-100 hover:bg-blue-50 text-blue-700 border-slate-200'}"
-                  title="Add all ${it.cartons_loaded} loaded car ${unitsAbbr} to current sale">
-            All Car
-          </button>
-
-          <!-- Remaining in Car Badge -->
-          <span id="pill-remain-${it.carton_id}" 
-                class="text-[10px] font-black px-1.5 py-0.5 rounded-md tabular-nums ${remainClass}">
-            ${remainText}
-          </span>
         </div>
       `;
     }).join('');
@@ -1472,6 +1663,7 @@ window.ShopSales = {
   },
 
   handleSearchInput(val) {
+    if (this._isScanning) return;
     this.searchQuery = (val || '').trim();
     const dropdown = document.getElementById('ss-search-dropdown');
     const clearBtn = document.getElementById('ss-search-clear-btn');
@@ -1523,6 +1715,11 @@ window.ShopSales = {
   },
 
   handleSearchFocus() {
+    if (this._suppressSearchFocusDropdown) {
+      this._suppressSearchFocusDropdown = false;
+      return;
+    }
+    if (this._isScanning) return;
     if (this.searchQuery) {
       this.handleSearchInput(this.searchQuery);
     } else {
@@ -1726,15 +1923,17 @@ window.ShopSales = {
     this.updateFinancialSummary();
   },
 
-  getCalculatedDiscount(subtotal) {
+  getCalculatedDiscount(baseNetTotal) {
     let discountAmount = 0;
-    const discVal = Number(this.discountValue !== undefined && this.discountValue !== '' ? this.discountValue : this.discount) || 0;
+    const discVal = (this.discountValue !== undefined && this.discountValue !== null && this.discountValue !== '')
+      ? Math.max(0, Number(this.discountValue) || 0)
+      : 0;
     if (this.discountType === 'percent') {
-      discountAmount = (subtotal * discVal) / 100;
+      discountAmount = (baseNetTotal * discVal) / 100;
     } else {
       discountAmount = discVal;
     }
-    discountAmount = Math.min(subtotal, Math.max(0, discountAmount));
+    discountAmount = Math.min(baseNetTotal, Math.max(0, discountAmount));
     this.discount = discountAmount;
     return discountAmount;
   },
@@ -1784,10 +1983,11 @@ window.ShopSales = {
     this.items.forEach(it => {
       subtotal += (Number(it.line_total) || 0);
     });
-    const discount = this.getCalculatedDiscount(subtotal);
-    const baseForDeduction = Math.max(0, subtotal - discount);
-    const deductionAmount = this.calculateDeduction(baseForDeduction);
-    const netTotal = Math.max(0, baseForDeduction - deductionAmount);
+    const deductionAmount = this.calculateDeduction(subtotal);
+    this.deductionAmount = deductionAmount;
+    const netTotal = Math.max(0, subtotal - deductionAmount);
+    const discount = this.getCalculatedDiscount(netTotal);
+    const totalAmount = Math.max(0, netTotal - discount);
 
     if (val === '' || val === null || val === undefined) {
       this.receivedAmount = 0;
@@ -1799,30 +1999,100 @@ window.ShopSales = {
     if (isNaN(amt) || amt < 0) {
       amt = 0;
     }
-    if (amt > netTotal) {
-      amt = netTotal;
+    if (amt > totalAmount) {
+      amt = totalAmount;
       const recvInput = document.getElementById('ss-received-input');
       if (recvInput) {
-        recvInput.value = netTotal;
+        recvInput.value = totalAmount;
       }
     }
     this.receivedAmount = amt;
+    if (this.paymentMethod === 'Split') {
+      const curOnline = Math.min(amt, Math.max(0, Number(this.splitOnlineAmount) || 0));
+      this.splitOnlineAmount = curOnline;
+      this.splitCashAmount = Math.max(0, amt - curOnline);
+      const cInp = document.getElementById('ss-split-cash');
+      const oInp = document.getElementById('ss-split-online');
+      if (cInp) cInp.value = this.splitCashAmount || '';
+      if (oInp) oInp.value = this.splitOnlineAmount || '';
+    }
     this.updateFinancialSummary();
   },
 
   setPaymentMethod(pm) {
-    this.paymentMethod = pm === 'Online' ? 'Online' : 'Cash';
+    this.paymentMethod = pm === 'Online' ? 'Online' : (pm === 'Split' ? 'Split' : 'Cash');
     const btnCash = document.getElementById('btn-method-cash');
     const btnOnline = document.getElementById('btn-method-online');
-    if (btnCash && btnOnline) {
-      if (this.paymentMethod === 'Cash') {
-        btnCash.className = 'px-2.5 py-0.5 text-[11px] font-black rounded transition-all cursor-pointer bg-slate-900 text-white shadow-xs';
-        btnOnline.className = 'px-2.5 py-0.5 text-[11px] font-black rounded transition-all cursor-pointer text-slate-600 hover:text-slate-900';
+    const btnSplit = document.getElementById('btn-method-split');
+    const splitBox = document.getElementById('ss-split-inputs');
+
+    if (btnCash) {
+      btnCash.className = `px-2 py-0.5 text-[11px] font-black rounded transition-all cursor-pointer ${this.paymentMethod === 'Cash' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}`;
+    }
+    if (btnOnline) {
+      btnOnline.className = `px-2 py-0.5 text-[11px] font-black rounded transition-all cursor-pointer ${this.paymentMethod === 'Online' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-indigo-600'}`;
+    }
+    if (btnSplit) {
+      btnSplit.className = `px-2 py-0.5 text-[11px] font-black rounded transition-all cursor-pointer ${this.paymentMethod === 'Split' ? 'bg-purple-600 text-white shadow-xs' : 'text-slate-600 hover:text-purple-700'}`;
+    }
+
+    if (splitBox) {
+      if (this.paymentMethod === 'Split') {
+        splitBox.classList.remove('hidden');
+        const totalRecv = Math.max(0, Number(this.receivedAmount) || 0);
+        if ((Number(this.splitCashAmount) || 0) + (Number(this.splitOnlineAmount) || 0) !== totalRecv || ((Number(this.splitCashAmount) || 0) === 0 && (Number(this.splitOnlineAmount) || 0) === 0)) {
+          this.splitCashAmount = totalRecv;
+          this.splitOnlineAmount = 0;
+        }
+        const cInp = document.getElementById('ss-split-cash');
+        const oInp = document.getElementById('ss-split-online');
+        if (cInp) cInp.value = this.splitCashAmount || '';
+        if (oInp) oInp.value = this.splitOnlineAmount || '';
+        setTimeout(() => oInp?.focus(), 30);
       } else {
-        btnCash.className = 'px-2.5 py-0.5 text-[11px] font-black rounded transition-all cursor-pointer text-slate-600 hover:text-slate-900';
-        btnOnline.className = 'px-2.5 py-0.5 text-[11px] font-black rounded transition-all cursor-pointer bg-indigo-600 text-white shadow-xs';
+        splitBox.classList.add('hidden');
       }
     }
+  },
+
+  onSplitPaymentChange(source = 'online') {
+    const totalRecv = Math.max(0, Number(this.receivedAmount) || 0);
+    const cInp = document.getElementById('ss-split-cash');
+    const oInp = document.getElementById('ss-split-online');
+
+    if (source === 'online') {
+      let o = Math.max(0, Number(oInp?.value) || 0);
+      if (o > totalRecv) {
+        o = totalRecv;
+        if (oInp) oInp.value = o;
+      }
+      const c = Math.max(0, totalRecv - o);
+      this.splitOnlineAmount = o;
+      this.splitCashAmount = c;
+      if (cInp) cInp.value = c || '';
+    } else {
+      let c = Math.max(0, Number(cInp?.value) || 0);
+      if (c > totalRecv) {
+        c = totalRecv;
+        if (cInp) cInp.value = c || '';
+      }
+      const o = Math.max(0, totalRecv - c);
+      this.splitCashAmount = c;
+      this.splitOnlineAmount = o;
+      if (oInp) oInp.value = o || '';
+    }
+  },
+
+  getFormattedPaymentMethod() {
+    if (this.paymentMethod === 'Split') {
+      const c = Math.round(Number(this.splitCashAmount) || 0);
+      const o = Math.round(Number(this.splitOnlineAmount) || 0);
+      if (c > 0 && o > 0) return `Cash: ${c.toLocaleString()} + Online: ${o.toLocaleString()}`;
+      if (o > 0) return 'Online';
+      if (c > 0) return 'Cash';
+      return 'Cash + Online';
+    }
+    return this.paymentMethod || 'Cash';
   },
 
   setFullPayment() {
@@ -1830,13 +2100,14 @@ window.ShopSales = {
     this.items.forEach(it => {
       subtotal += (Number(it.line_total) || 0);
     });
-    const discount = this.getCalculatedDiscount(subtotal);
-    const baseForDeduction = Math.max(0, subtotal - discount);
-    const deductionAmount = this.calculateDeduction(baseForDeduction);
-    const netTotal = Math.max(0, baseForDeduction - deductionAmount);
-    this.onReceivedChange(netTotal);
+    const deductionAmount = this.calculateDeduction(subtotal);
+    this.deductionAmount = deductionAmount;
+    const netTotal = Math.max(0, subtotal - deductionAmount);
+    const discount = this.getCalculatedDiscount(netTotal);
+    const totalAmount = Math.max(0, netTotal - discount);
+    this.onReceivedChange(totalAmount);
     const recvInput = document.getElementById('ss-received-input');
-    if (recvInput) recvInput.value = netTotal;
+    if (recvInput) recvInput.value = totalAmount;
   },
 
   updateFinancialSummary() {
@@ -1848,21 +2119,22 @@ window.ShopSales = {
       totalCartons += q;
     });
 
-    const discount = this.getCalculatedDiscount(subtotal);
-    const baseForDeduction = Math.max(0, subtotal - discount);
-    const deductionAmount = this.calculateDeduction(baseForDeduction);
+    const deductionAmount = this.calculateDeduction(subtotal);
     this.deductionAmount = deductionAmount;
-    const netTotal = Math.max(0, baseForDeduction - deductionAmount);
+    const netTotal = Math.max(0, subtotal - deductionAmount);
+
+    const discount = this.getCalculatedDiscount(netTotal);
+    const totalAmount = Math.max(0, netTotal - discount);
 
     if (this.items.length === 0) {
       this.isReceivedManuallyEdited = false;
       this.receivedAmount = 0;
     } else if (!this.isReceivedManuallyEdited) {
-      this.receivedAmount = netTotal;
-    } else if (this.receivedAmount > netTotal) {
-      this.receivedAmount = netTotal;
+      this.receivedAmount = totalAmount;
+    } else if (this.receivedAmount > totalAmount) {
+      this.receivedAmount = totalAmount;
     }
-    const remainingBill = Math.max(0, netTotal - (Number(this.receivedAmount) || 0));
+    const remainingBill = Math.max(0, totalAmount - (Number(this.receivedAmount) || 0));
     const activeShop = this.shops.find(s => s.id === this.selectedShopId);
     const previousBalance = Number(activeShop?.amount) || 0;
     const netShopBalance = previousBalance + remainingBill;
@@ -1871,6 +2143,12 @@ window.ShopSales = {
     if (subtotalEl) subtotalEl.textContent = `Rs. ${Math.round(subtotal).toLocaleString()}`;
     const ctnCountEl = document.getElementById('ss-subtotal-ctns');
     if (ctnCountEl) ctnCountEl.textContent = `(${totalCartons} ctns)`;
+
+    const dedBadge = document.getElementById('ss-deduction-badge');
+    if (dedBadge) dedBadge.textContent = `-Rs. ${Math.round(deductionAmount).toLocaleString()}`;
+
+    const netEl = document.getElementById('ss-net-total-val');
+    if (netEl) netEl.textContent = `Rs. ${Math.round(netTotal).toLocaleString()}`;
 
     const discBadge = document.getElementById('ss-discount-badge');
     if (discBadge) {
@@ -1882,16 +2160,13 @@ window.ShopSales = {
       }
     }
 
-    const dedBadge = document.getElementById('ss-deduction-badge');
-    if (dedBadge) dedBadge.textContent = `-Rs. ${Math.round(deductionAmount).toLocaleString()}`;
-
-    const netEl = document.getElementById('ss-net-total-val');
-    if (netEl) netEl.textContent = `Rs. ${Math.round(netTotal).toLocaleString()}`;
+    const totalBillEl = document.getElementById('ss-total-bill-val');
+    if (totalBillEl) totalBillEl.textContent = `Rs. ${Math.round(totalAmount).toLocaleString()}`;
 
     const remEl = document.getElementById('ss-rem-balance-val');
     if (remEl) {
       remEl.textContent = `Rs. ${Math.round(remainingBill).toLocaleString()}`;
-      remEl.className = `text-[15.5px] font-black font-mono tabular-nums leading-none whitespace-nowrap ${remainingBill > 0 ? 'text-rose-600' : 'text-emerald-600'}`;
+      remEl.className = `text-[15px] font-black font-mono tabular-nums leading-none whitespace-nowrap ${remainingBill > 0 ? 'text-rose-600' : 'text-emerald-600'}`;
     }
 
     const shopBalEl = document.getElementById('ss-total-shop-balance-val');
@@ -1901,8 +2176,8 @@ window.ShopSales = {
 
     const recvInput = document.getElementById('ss-received-input');
     if (recvInput) {
-      recvInput.max = netTotal;
-      if (!this.isReceivedManuallyEdited || this.items.length === 0 || Number(recvInput.value) > netTotal) {
+      recvInput.max = totalAmount;
+      if (!this.isReceivedManuallyEdited || this.items.length === 0 || Number(recvInput.value) > totalAmount) {
         recvInput.value = this.receivedAmount;
       }
     }
@@ -1920,7 +2195,9 @@ window.ShopSales = {
         submitBtn.className = 'h-[48px] px-5 bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60 font-black text-xs rounded-xl flex items-center justify-center gap-2 transition-all shrink-0 whitespace-nowrap';
       } else {
         submitBtn.disabled = false;
-        submitBtn.className = 'h-[48px] px-5 bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-md hover:shadow-lg cursor-pointer active:scale-95 font-black text-xs rounded-xl flex items-center justify-center gap-2 transition-all shrink-0 whitespace-nowrap';
+        submitBtn.className = this.editingDeliveryId
+          ? 'h-[48px] px-5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-md hover:shadow-lg cursor-pointer active:scale-95 font-black text-xs rounded-xl flex items-center justify-center gap-2 transition-all shrink-0 whitespace-nowrap'
+          : 'h-[48px] px-5 bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-md hover:shadow-lg cursor-pointer active:scale-95 font-black text-xs rounded-xl flex items-center justify-center gap-2 transition-all shrink-0 whitespace-nowrap';
       }
     }
   },
@@ -1937,7 +2214,12 @@ window.ShopSales = {
     this.receivedAmount = 0;
     this.isReceivedManuallyEdited = false;
     this.paymentMethod = 'Cash';
+    this.splitCashAmount = 0;
+    this.splitOnlineAmount = 0;
     this.selectedShopId = null;
+    this.editingDeliveryId = null;
+    this.editingInvoiceNo = null;
+    this.originalDeliveryItems = {};
     this.renderUI();
   },
 
@@ -2439,6 +2721,143 @@ window.ShopSales = {
     }
   },
 
+  openRemainingCarStockModal(remainingItems, activeCar, onProceed) {
+    const existing = document.getElementById('ss-remaining-car-modal');
+    if (existing) existing.remove();
+
+    this._remainingCarItems = remainingItems.map(it => ({
+      ...it,
+      destination: 'car',
+      qty: it.remain
+    }));
+    this._remainingCarOnProceed = onProceed;
+
+    const modal = document.createElement('div');
+    modal.id = 'ss-remaining-car-modal';
+    modal.className = 'fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[1300] p-4';
+    modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+
+    const carLabel = activeCar ? `${activeCar.car_number} (${activeCar.driver_name})` : 'Selected Vehicle';
+
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[88vh]" onclick="event.stopPropagation()">
+        <div class="px-5 py-3.5 bg-gradient-to-r from-blue-950 via-slate-900 to-slate-900 text-white border-b border-blue-800/40 flex justify-between items-center shrink-0">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-blue-500/20 text-blue-300 border border-blue-400/30 flex items-center justify-center shrink-0">
+              <i data-lucide="truck" class="w-4.5 h-4.5"></i>
+            </div>
+            <div>
+              <h3 class="text-sm font-black text-white tracking-tight">Remaining Stock in Vehicle</h3>
+              <p class="text-[11px] text-slate-300 font-medium">${carLabel} still has remaining items after this sale.</p>
+            </div>
+          </div>
+          <button type="button" onclick="document.getElementById('ss-remaining-car-modal')?.remove()" class="modal-close-btn" title="Close">
+            <i data-lucide="x" class="w-4 h-4 stroke-[2.5]"></i>
+          </button>
+        </div>
+
+        <div class="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2 shrink-0">
+          <span class="text-xs font-bold text-slate-600">Choose what to do with remaining cartons/shopers:</span>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="ShopSales.setAllRemainingDest('car')"
+                    class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg text-[11px] font-black cursor-pointer">
+              All Stay in Car
+            </button>
+            <button type="button" onclick="ShopSales.setAllRemainingDest('stock')"
+                    class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-[11px] font-black cursor-pointer">
+              All Return to Stock
+            </button>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto custom-scrollbar p-4">
+          <table class="w-full text-left text-xs border-collapse border border-slate-200 rounded-xl overflow-hidden">
+            <thead class="bg-slate-100 text-[10px] font-black uppercase text-slate-600 border-b border-slate-200">
+              <tr>
+                <th class="py-2 px-3 border-r border-slate-200">Item</th>
+                <th class="py-2 px-2.5 text-center border-r border-slate-200">In Car</th>
+                <th class="py-2 px-2.5 text-center border-r border-slate-200">Sold</th>
+                <th class="py-2 px-2.5 text-center border-r border-slate-200">Remaining</th>
+                <th class="py-2 px-3 text-center">Action</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${this._remainingCarItems.map((it, idx) => {
+                const unitAbbr = it.package_type === 'shoper' ? 'shopers' : 'ctns';
+                return `
+                  <tr class="hover:bg-slate-50">
+                    <td class="py-2 px-3 font-black text-slate-900 border-r border-slate-200">${it.carton_name}</td>
+                    <td class="py-2 px-2.5 text-center text-slate-600 font-bold border-r border-slate-200">${it.loaded} ${unitAbbr}</td>
+                    <td class="py-2 px-2.5 text-center text-blue-700 font-bold border-r border-slate-200">${it.sold} ${unitAbbr}</td>
+                    <td class="py-2 px-2.5 text-center font-black text-amber-700 border-r border-slate-200">${it.remain} ${unitAbbr}</td>
+                    <td class="py-2 px-3 text-center">
+                      <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 gap-0.5">
+                        <button type="button" id="rem-btn-car-${idx}" onclick="ShopSales.setRemainingItemDest(${idx}, 'car')"
+                                class="px-2 py-1 rounded-md text-[10.5px] font-black transition-all cursor-pointer bg-blue-600 text-white shadow-2xs">
+                          Stay in Car
+                        </button>
+                        <button type="button" id="rem-btn-stock-${idx}" onclick="ShopSales.setRemainingItemDest(${idx}, 'stock')"
+                                class="px-2 py-1 rounded-md text-[10.5px] font-bold transition-all cursor-pointer text-slate-600 hover:text-slate-900">
+                          Return to Stock
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+          <button type="button" onclick="document.getElementById('ss-remaining-car-modal')?.remove()"
+                  class="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold cursor-pointer">
+            Cancel
+          </button>
+          <button type="button" onclick="ShopSales.confirmRemainingCarChoices()"
+                  class="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-black shadow-md cursor-pointer flex items-center gap-1.5">
+            <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            <span>Continue to Invoice Preview</span>
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+    if (window.lucide) lucide.createIcons({ root: modal });
+  },
+
+  setRemainingItemDest(idx, dest) {
+    if (!this._remainingCarItems || !this._remainingCarItems[idx]) return;
+    this._remainingCarItems[idx].destination = dest;
+    const carBtn = document.getElementById(`rem-btn-car-${idx}`);
+    const stockBtn = document.getElementById(`rem-btn-stock-${idx}`);
+    if (carBtn && stockBtn) {
+      if (dest === 'car') {
+        carBtn.className = 'px-2 py-1 rounded-md text-[10.5px] font-black transition-all cursor-pointer bg-blue-600 text-white shadow-2xs';
+        stockBtn.className = 'px-2 py-1 rounded-md text-[10.5px] font-bold transition-all cursor-pointer text-slate-600 hover:text-slate-900';
+      } else {
+        carBtn.className = 'px-2 py-1 rounded-md text-[10.5px] font-bold transition-all cursor-pointer text-slate-600 hover:text-slate-900';
+        stockBtn.className = 'px-2 py-1 rounded-md text-[10.5px] font-black transition-all cursor-pointer bg-emerald-600 text-white shadow-2xs';
+      }
+    }
+  },
+
+  setAllRemainingDest(dest) {
+    if (!this._remainingCarItems) return;
+    this._remainingCarItems.forEach((_, idx) => this.setRemainingItemDest(idx, dest));
+  },
+
+  confirmRemainingCarChoices() {
+    const modal = document.getElementById('ss-remaining-car-modal');
+    if (modal) modal.remove();
+    const actions = this._remainingCarItems || [];
+    const cb = this._remainingCarOnProceed;
+    this._remainingCarItems = null;
+    this._remainingCarOnProceed = null;
+    if (typeof cb === 'function') cb(actions);
+  },
+
   async submitSaleAndPrint() {
     if (!this.selectedShopId) {
       app.playBeep('warning');
@@ -2536,10 +2955,10 @@ window.ShopSales = {
       subtotal += (Number(it.line_total) || 0);
     }
 
-    const discount = Number(this.discount) || 0;
-    const baseForDeduction = Math.max(0, subtotal - discount);
-    const deductionAmount = this.calculateDeduction(baseForDeduction);
-    const netBillTotal = Math.max(0, baseForDeduction - deductionAmount);
+    const deductionAmount = this.calculateDeduction(subtotal);
+    const netTotal = Math.max(0, subtotal - deductionAmount);
+    const discount = this.getCalculatedDiscount(netTotal);
+    const netBillTotal = Math.max(0, netTotal - discount);
     if (this.receivedAmount > netBillTotal) {
       app.showAlert({
         title: 'Amount Exceeds Bill',
@@ -2550,25 +2969,30 @@ window.ShopSales = {
 
     const previousBalance = activeShop ? Number(activeShop.amount || 0) : 0;
     const date = (window.app && typeof app.getTodayDate === 'function') ? app.getTodayDate() : (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
-    let invoiceNo;
-    if (window.api && window.api.getNextDeliveryInvoiceNo) {
-      try {
-        invoiceNo = await window.api.getNextDeliveryInvoiceNo();
-      } catch (err) {
-        console.warn('getNextDeliveryInvoiceNo failed', err);
-      }
-    }
+    const isEditing = Boolean(this.editingDeliveryId);
+    let invoiceNo = isEditing ? this.editingInvoiceNo : null;
     if (!invoiceNo) {
-      let maxNum = 0;
-      (this.deliveries || []).forEach(d => {
-        const num = parseInt(d.invoice_no, 10);
-        if (!isNaN(num) && num > maxNum) maxNum = num;
-        if (d.id && d.id > maxNum) maxNum = d.id;
-      });
-      invoiceNo = String(maxNum + 1);
+      if (window.api && window.api.getNextDeliveryInvoiceNo) {
+        try {
+          invoiceNo = await window.api.getNextDeliveryInvoiceNo();
+        } catch (err) {
+          console.warn('getNextDeliveryInvoiceNo failed', err);
+        }
+      }
+      if (!invoiceNo) {
+        let maxNum = 0;
+        (this.deliveries || []).forEach(d => {
+          const m = String(d.invoice_no || '').match(/(\d+)$/);
+          const num = m ? parseInt(m[1], 10) : parseInt(d.invoice_no, 10);
+          if (!isNaN(num) && num > maxNum) maxNum = num;
+          if (d.id && d.id > maxNum) maxNum = d.id;
+        });
+        invoiceNo = `INV-${maxNum + 1}`;
+      }
     }
 
     const payload = {
+      id: isEditing ? this.editingDeliveryId : undefined,
       invoice_no: invoiceNo,
       shop_id: this.selectedShopId || null,
       shop_name: shopName,
@@ -2583,64 +3007,147 @@ window.ShopSales = {
       deduction_value: this.deductionValue || 0,
       deduction_amount: deductionAmount,
       received_amount: this.receivedAmount,
-      payment_method: this.paymentMethod,
+      payment_method: this.getFormattedPaymentMethod(),
       notes,
       items: validItems
     };
 
-    const draftDelivery = {
-      invoice_no: invoiceNo,
-      date,
-      created_at: new Date().toISOString(),
-      car_number: activeCar ? activeCar.car_number : 'Direct Warehouse',
-      driver_name: activeCar ? activeCar.driver_name : 'N/A',
-      shop_name: shopName,
-      shop_phone: activeShop?.phone || 'Walk-in',
-      shop_address: activeShop?.address || 'Hasan Abdal',
-      payment_method: this.paymentMethod || 'Cash',
-      notes,
-      subtotal,
-      discount: this.discount,
-      discount_type: this.discountType || 'amount',
-      discount_value: this.discountValue || 0,
-      deduction_type: this.deductionType || 'commission',
-      deduction_rate_type: this.deductionRateType || 'percent',
-      deduction_value: this.deductionValue || 0,
-      deduction_amount: deductionAmount,
-      total_amount: netBillTotal,
-      received_amount: this.receivedAmount,
-      remaining_balance: Math.max(0, netBillTotal - (this.receivedAmount || 0)),
-      previous_balance: previousBalance,
-      items: validItems.map(it => ({
-        ...it,
-        returned_cartons: 0,
-        pieces_per_carton: it.pieces_per_carton || 1
-      }))
+    const proceedToPreview = (remainingActions = []) => {
+      const returnedToStock = remainingActions.filter(a => a.destination === 'stock' && a.qty > 0);
+      const stayedInCar = remainingActions.filter(a => a.destination === 'car' && a.qty > 0);
+
+      const draftDelivery = {
+        invoice_no: invoiceNo,
+        date,
+        created_at: new Date().toISOString(),
+        car_number: activeCar ? activeCar.car_number : 'Direct Warehouse',
+        driver_name: activeCar ? activeCar.driver_name : 'N/A',
+        shop_name: shopName,
+        shop_phone: activeShop?.phone || 'Walk-in',
+        shop_address: activeShop?.address || 'Hasan Abdal',
+        payment_method: this.getFormattedPaymentMethod(),
+        notes,
+        subtotal,
+        discount: this.discount,
+        discount_type: this.discountType || 'amount',
+        discount_value: this.discountValue || 0,
+        deduction_type: this.deductionType || 'commission',
+        deduction_rate_type: this.deductionRateType || 'percent',
+        deduction_value: this.deductionValue || 0,
+        deduction_amount: deductionAmount,
+        total_amount: netBillTotal,
+        received_amount: this.receivedAmount,
+        remaining_balance: Math.max(0, netBillTotal - (this.receivedAmount || 0)),
+        previous_balance: previousBalance,
+        remaining_car_returned: returnedToStock,
+        remaining_car_stayed: stayedInCar,
+        items: validItems.map(it => ({
+          ...it,
+          returned_cartons: 0,
+          pieces_per_carton: it.pieces_per_carton || 1
+        }))
+      };
+
+      const previewHtml = this.generateA5InvoiceHtml(draftDelivery);
+
+      app.showA5Preview(previewHtml, isEditing ? `Confirm Updated Invoice - ${invoiceNo}` : `Confirm Delivery Invoice - ${invoiceNo}`, {
+        confirmText: isEditing ? 'Update & Print Invoice' : 'Save & Print Invoice',
+        subtitle: isEditing ? 'CONFIRM UPDATED INVOICE DETAILS BEFORE SAVING (A5 FORMAT)' : 'CONFIRM INVOICE DETAILS BEFORE FINAL RECORDING (A5 FORMAT)',
+        onConfirm: async () => {
+          let res;
+          if (isEditing) {
+            res = await window.api.updateShopDelivery(this.editingDeliveryId, payload);
+          } else {
+            res = await window.api.saveShopDelivery(payload);
+          }
+          if (res && res.success) {
+            if (!isEditing && this.selectedCarId && returnedToStock.length > 0 && window.api && window.api.unloadCarStock) {
+              for (const ret of returnedToStock) {
+                try {
+                  await window.api.unloadCarStock({
+                    car_id: this.selectedCarId,
+                    carton_id: ret.carton_id,
+                    cartons_to_unload: ret.qty,
+                    date
+                  });
+                } catch (unloadErr) {
+                  console.warn('Error returning remaining car stock:', unloadErr);
+                }
+              }
+            }
+
+            app.playBeep('success');
+            app.showToast(isEditing ? `Delivery Invoice ${invoiceNo} updated successfully!` : `Delivery Invoice ${res.invoice_no} saved successfully!`, 'success');
+            const savedId = isEditing ? this.editingDeliveryId : res.id;
+            if (!isEditing && savedId && (returnedToStock.length > 0 || stayedInCar.length > 0)) {
+              try {
+                localStorage.setItem(`delivery_car_remain_${savedId}`, JSON.stringify({
+                  remaining_car_returned: returnedToStock,
+                  remaining_car_stayed: stayedInCar
+                }));
+              } catch (e) {}
+            }
+            const savedDelivery = await window.api.getShopDelivery(savedId);
+            const finalDeliveryObj = savedDelivery
+              ? { ...savedDelivery, remaining_car_returned: returnedToStock, remaining_car_stayed: stayedInCar }
+              : { ...draftDelivery, invoice_no: isEditing ? invoiceNo : res.invoice_no };
+            const finalHtml = this.generateA5InvoiceHtml(finalDeliveryObj);
+            await app.printA5Document(finalHtml, `Delivery Invoice - ${isEditing ? invoiceNo : res.invoice_no}`);
+            
+            if (isEditing) {
+              this.editingDeliveryId = null;
+              this.editingInvoiceNo = null;
+              this.originalDeliveryItems = {};
+              this.resetForm();
+              if (window.Proposals && typeof Proposals.loadData === 'function') {
+                Proposals.loadData();
+              }
+              if (window.Customers && typeof Customers.loadData === 'function') {
+                Customers.loadData();
+              }
+              if (window.Dashboard && typeof Dashboard.loadStats === 'function') {
+                Dashboard.loadStats();
+              }
+              app.navigate('proposals');
+            } else {
+              this.resetForm();
+              await this.loadData();
+            }
+          } else {
+            app.showAlert({ title: isEditing ? 'Error Updating Sale' : 'Error Saving Sale', message: res?.error || (isEditing ? 'Failed to update delivery.' : 'Failed to record delivery.') });
+          }
+        },
+        onDiscard: () => {
+          app.showToast(isEditing ? 'Changes not saved. You can continue editing.' : 'Delivery invoice not saved. You can continue editing.', 'info');
+        }
+      });
     };
 
-    const previewHtml = this.generateA5InvoiceHtml(draftDelivery);
+    if (!isEditing && this.selectedCarId && Array.isArray(this.carInventory) && this.carInventory.length > 0) {
+      const remainingCarItems = this.carInventory
+        .filter(it => (Number(it.cartons_loaded) || 0) > 0)
+        .map(it => {
+          const soldItem = validItems.find(v => v.carton_id === it.carton_id);
+          const soldQty = soldItem ? (Number(soldItem.quantity) || 0) : 0;
+          const remainQty = Math.max(0, (Number(it.cartons_loaded) || 0) - soldQty);
+          return {
+            carton_id: it.carton_id,
+            carton_name: it.carton_name,
+            package_type: it.package_type || 'carton',
+            loaded: Number(it.cartons_loaded) || 0,
+            sold: soldQty,
+            remain: remainQty
+          };
+        })
+        .filter(it => it.remain > 0);
 
-    app.showA5Preview(previewHtml, `Confirm Delivery Invoice - ${invoiceNo}`, {
-      confirmText: 'Save & Print Invoice',
-      subtitle: 'CONFIRM INVOICE DETAILS BEFORE FINAL RECORDING (A5 FORMAT)',
-      onConfirm: async () => {
-        const res = await window.api.saveShopDelivery(payload);
-        if (res && res.success) {
-          app.playBeep('success');
-          app.showToast(`Delivery Invoice ${res.invoice_no} saved successfully!`, 'success');
-          const savedDelivery = await window.api.getShopDelivery(res.id);
-          const finalHtml = this.generateA5InvoiceHtml(savedDelivery || { ...draftDelivery, invoice_no: res.invoice_no });
-          await app.printA5Document(finalHtml, `Delivery Invoice - ${res.invoice_no}`);
-          this.resetForm();
-          await this.loadData();
-        } else {
-          app.showAlert({ title: 'Error Saving Sale', message: res?.error || 'Failed to record delivery.' });
-        }
-      },
-      onDiscard: () => {
-        app.showToast('Delivery invoice not saved. You can continue editing.', 'info');
+      if (remainingCarItems.length > 0) {
+        this.openRemainingCarStockModal(remainingCarItems, activeCar, proceedToPreview);
+        return;
       }
-    });
+    }
+
+    proceedToPreview([]);
   },
 
   async printDeliveryInvoice(deliveryId) {
@@ -2649,6 +3156,19 @@ window.ShopSales = {
 
   generateA5InvoiceHtml(delivery) {
     if (!delivery) return '';
+    if (!delivery.remaining_car_returned && !delivery.remaining_car_stayed && delivery.id) {
+      try {
+        const cached = localStorage.getItem(`delivery_car_remain_${delivery.id}`);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          delivery = {
+            ...delivery,
+            remaining_car_returned: parsed.remaining_car_returned || [],
+            remaining_car_stayed: parsed.remaining_car_stayed || []
+          };
+        }
+      } catch (e) {}
+    }
     const settings = app.settings || {};
     const company = settings.company_name || 'Delicious Superstar Foods';
     const phone = settings.phone || '0315-6795995';
@@ -2697,7 +3217,7 @@ window.ShopSales = {
         </div>
 
         <!-- Itemized Table -->
-        <table class="a5-table" style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 8.5px; margin-top: 4px; margin-bottom: 8px; background: #fff;">
+        <table class="a5-table" style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 9.5px; margin-top: 4px; margin-bottom: 8px; background: #fff;">
           <thead>
             <tr style="background: #fff; border-bottom: 1.5px solid #000;">
               <th style="border: 1px solid #000; padding: 5px 4px; text-align: left; width: 20px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">#</th>
@@ -2720,38 +3240,80 @@ window.ShopSales = {
               const retQty = Number(it.returned_cartons) || 0;
               const grossDeliv = Number(it.delivered_cartons || orderedQty) || 1;
               const netDeliv = Math.max(0, grossDeliv - retQty);
+              const remRet = (delivery.remaining_car_returned || []).find(r => Number(r.carton_id) === Number(it.carton_id));
+              const remStay = (delivery.remaining_car_stayed || []).find(r => Number(r.carton_id) === Number(it.carton_id));
+              const displayRetQty = retQty + (Number(remRet?.qty) || 0) + (Number(remStay?.qty) || 0);
 
               return `
               <tr>
-                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 8px; color: #000;">${idx + 1}</td>
-                <td style="border: 1px solid #000; padding: 4px 5px; font-size: 8.5px; color: #000;">
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9px; color: #000;">${idx + 1}</td>
+                <td style="border: 1px solid #000; padding: 4px 5px; font-size: 9.5px; color: #000;">
                   <span style="font-weight: 800; color: #000;">${it.carton_name}</span>
                   <span style="font-size: 7.5px; font-weight: 700; text-transform: uppercase; border: 1px solid #000; background: #fff; padding: 0.5px 3px; margin-left: 3px; color: #000;">${isShoper ? 'Shoper' : 'Carton'}</span>
-                  ${retQty > 0 ? `<span style="font-size: 7.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">(Ret: ${retQty} ${unitsAbbr} ${it.return_destination === 'car' ? 'kept in car' : 'sent to stock'})</span>` : ''}
+                  ${retQty > 0 ? `<span style="font-size: 9.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">(Ret: ${retQty} ${unitsAbbr} ${it.return_destination === 'car' ? 'kept in car' : 'sent to stock'})</span>` : ''}
+                  ${remRet ? `<span style="font-size: 9.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">(Remaining: ${remRet.qty} ${unitsAbbr} returned to stock)</span>` : ''}
+                  ${remStay ? `<span style="font-size: 9.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">(Remaining: ${remStay.qty} ${unitsAbbr} stayed in car)</span>` : ''}
                 </td>
-                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 8px; color: #000;">${it.pieces_per_carton || 1} pcs/${unitAbbr}</td>
-                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 8.5px; color: #000;">${orderedQty}</td>
-                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: ${retQty > 0 ? '800' : '500'}; font-size: 8.5px; color: #000;">${retQty}</td>
-                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 700; font-size: 8.5px; color: #000;">${netDeliv}</td>
-                <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-size: 8.5px; color: #000;">Rs. ${it.carton_price}</td>
-                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 8px; color: #000; font-weight: ${it.discount ? '700' : '400'};">
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9px; color: #000;">${it.pieces_per_carton || 1} pcs/${unitAbbr}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9.5px; color: #000;">${orderedQty}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: ${displayRetQty > 0 ? '800' : '500'}; font-size: 9.5px; color: #000;">${displayRetQty}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 700; font-size: 9.5px; color: #000;">${netDeliv}</td>
+                <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-size: 9.5px; color: #000;">Rs. ${it.carton_price}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9px; color: #000; font-weight: ${it.discount ? '700' : '400'};">
                   ${(() => {
                     if (!it.discount || parseFloat(it.discount) === 0) return '—';
                     if (it.discountType === 'percent') return `${it.discount}%`;
                     return `Rs. ${it.discount}`;
                   })()}
                 </td>
-                <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-weight: 800; font-size: 8.5px; color: #000;">Rs. ${Math.round(it.line_total).toLocaleString()}</td>
+                <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-weight: 800; font-size: 9.5px; color: #000;">Rs. ${Math.round(it.line_total).toLocaleString()}</td>
               </tr>
             `;
             }).join('')}
+            ${(() => {
+              const soldIds = new Set(items.map(x => Number(x.carton_id)));
+              const extraRemains = [
+                ...(delivery.remaining_car_returned || []).map(r => ({ ...r, _dest: 'stock' })),
+                ...(delivery.remaining_car_stayed || []).map(r => ({ ...r, _dest: 'car' }))
+              ].filter(r => !soldIds.has(Number(r.carton_id)) && (Number(r.qty) || 0) > 0);
+
+              return extraRemains.map((r, eIdx) => {
+                const cartonInfo = (this.cartons || []).find(c => Number(c.id) === Number(r.carton_id));
+                const isShoper = r.package_type === 'shoper' || (cartonInfo && cartonInfo.package_type === 'shoper') || (r.carton_name && r.carton_name.toLowerCase().includes('shoper'));
+                const unitAbbr = isShoper ? 'shoper' : 'ctn';
+                const unitsAbbr = isShoper ? 'shopers' : 'ctns';
+                const pcs = cartonInfo ? cartonInfo.pieces_per_carton : 1;
+                const price = cartonInfo ? cartonInfo.carton_sale_price : 0;
+                const statusLabel = r._dest === 'stock'
+                  ? `(${r.qty} ${unitsAbbr} returned to stock)`
+                  : `(${r.qty} ${unitsAbbr} stayed in car)`;
+
+                return `
+                  <tr>
+                    <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9px; color: #000;">${items.length + eIdx + 1}</td>
+                    <td style="border: 1px solid #000; padding: 4px 5px; font-size: 9.5px; color: #000;">
+                      <span style="font-weight: 800; color: #000;">${r.carton_name}</span>
+                      <span style="font-size: 7.5px; font-weight: 700; text-transform: uppercase; border: 1px solid #000; background: #fff; padding: 0.5px 3px; margin-left: 3px; color: #000;">${isShoper ? 'Shoper' : 'Carton'}</span>
+                      <span style="font-size: 9.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">${statusLabel}</span>
+                    </td>
+                    <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9px; color: #000;">${pcs} pcs/${unitAbbr}</td>
+                    <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9.5px; color: #000;">${r.loaded || r.qty}</td>
+                    <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 800; font-size: 9.5px; color: #000;">${r.qty}</td>
+                    <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 700; font-size: 9.5px; color: #000;">0</td>
+                    <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-size: 9.5px; color: #000;">${price ? `Rs. ${price}` : '—'}</td>
+                    <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9px; color: #000;">—</td>
+                    <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-weight: 800; font-size: 9.5px; color: #000;">Rs. 0</td>
+                  </tr>
+                `;
+              }).join('');
+            })()}
           </tbody>
         </table>
 
-        <!-- Summary & Settlement Box -->
+        <!-- Summary & Settlement Box (50 / 50) -->
         <div style="margin-top: 6px; display: flex; justify-content: space-between; gap: 8px;">
-          <!-- Left: Return Note -->
-          <div style="flex: 1; border: 1.5px solid #000; padding: 6px 8px; font-size: 9.5px; color: #000; background: #fff; line-height: 1.45;">
+          <!-- Left: Return Note (50%) -->
+          <div style="flex: 1; min-width: 0; border: 1.5px solid #000; padding: 6px 8px; font-size: 9.5px; color: #000; background: #fff; line-height: 1.45;">
             ${(() => {
               const delCtns = items.filter(it => (it.package_type || 'carton') !== 'shoper').reduce((sum, it) => {
                 const gross = Number(it.delivered_cartons || it.ordered_cartons) || 0;
@@ -2770,39 +3332,49 @@ window.ShopSales = {
               return `<div><strong style="color: #000;">Packaging Delivered:</strong> <strong style="color: #000;">${totalNetDelivered} units${breakdown}</strong></div>`;
             })()}
             ${totalReturned > 0 ? `<div style="color: #000; font-weight: 700;">Returned: ${totalReturned} Units</div>` : ''}
+            ${Array.isArray(delivery.remaining_car_returned) && delivery.remaining_car_returned.length > 0 ? `
+              <div style="margin-top: 2px; font-size: 8.5px; color: #000;">
+                <strong>Returned to Stock:</strong> ${delivery.remaining_car_returned.map(r => `${r.carton_name} (${r.qty} ${r.package_type === 'shoper' ? 'shopers' : 'ctns'})`).join(', ')}
+              </div>
+            ` : ''}
+            ${Array.isArray(delivery.remaining_car_stayed) && delivery.remaining_car_stayed.length > 0 ? `
+              <div style="margin-top: 2px; font-size: 8.5px; color: #000;">
+                <strong>Stayed in Car:</strong> ${delivery.remaining_car_stayed.map(r => `${r.carton_name} (${r.qty} ${r.package_type === 'shoper' ? 'shopers' : 'ctns'})`).join(', ')}
+              </div>
+            ` : ''}
             ${delivery.notes ? `<div style="margin-top: 2px;"><strong>Notes:</strong> ${delivery.notes}</div>` : ''}
             <div style="margin-top: 4px; font-size: 8.5px; font-weight: 600; color: #000;">* Please inspect all cartons upon delivery. Cold chain maintenance is required.</div>
           </div>
 
-          <!-- Right: Bill Financials -->
-          <div style="width: 215px; border: 1.5px solid #000; padding: 6px 10px; font-size: 9.5px; background: #fff; color: #000;">
+          <!-- Right: Bill Financials (50%) -->
+          <div style="flex: 1; min-width: 0; border: 1.5px solid #000; padding: 6px 10px; font-size: 9.5px; background: #fff; color: #000;">
             <div style="display: flex; justify-content: space-between; margin-bottom: 2px;">
               <span>Subtotal:</span>
               <span style="font-weight: 700; color: #000;">Rs. ${Math.round(delivery.subtotal || delivery.total_amount).toLocaleString()}</span>
             </div>
-            ${delivery.discount > 0 ? `
-              <div style="display: flex; justify-content: space-between; margin-bottom: 2px; color: #000;">
-                <span>Discount${delivery.discount_type === 'percent' ? ` (${delivery.discount_value}%)` : ''}:</span>
-                <span style="font-weight: 700;">- Rs. ${Math.round(delivery.discount).toLocaleString()}</span>
-              </div>
-              <div style="display: flex; justify-content: space-between; margin-bottom: 2px; font-weight: 700;">
-                <span>Net Total:</span>
-                <span style="color: #000;">Rs. ${Math.round((delivery.subtotal || 0) - delivery.discount).toLocaleString()}</span>
-              </div>
-            ` : ''}
             ${(delivery.deduction_amount > 0) ? `
               <div style="display: flex; justify-content: space-between; margin-bottom: 2px; color: #000;">
                 <span>${delivery.deduction_type === 'expense' ? 'Expense' : 'Commission'}${delivery.deduction_rate_type === 'percent' ? ` (${delivery.deduction_value}%)` : ''}:</span>
                 <span style="font-weight: 700;">- Rs. ${Math.round(delivery.deduction_amount).toLocaleString()}</span>
               </div>
+              <div style="display: flex; justify-content: space-between; margin-bottom: 2px; font-weight: 700;">
+                <span>Net Total:</span>
+                <span style="color: #000;">Rs. ${Math.round(Math.max(0, (delivery.subtotal || 0) - (delivery.deduction_amount || 0))).toLocaleString()}</span>
+              </div>
+            ` : ''}
+            ${delivery.discount > 0 ? `
+              <div style="display: flex; justify-content: space-between; margin-bottom: 2px; color: #000;">
+                <span>Discount${delivery.discount_type === 'percent' ? ` (${delivery.discount_value}%)` : ''}:</span>
+                <span style="font-weight: 700;">- Rs. ${Math.round(delivery.discount).toLocaleString()}</span>
+              </div>
             ` : ''}
             <div style="display: flex; justify-content: space-between; font-weight: 800; border-top: 1px solid #000; padding-top: 3px; margin-bottom: 2px; color: #000;">
-              <span>Net Bill Total:</span>
+              <span>Total Bill:</span>
               <span>Rs. ${Math.round(delivery.total_amount).toLocaleString()}</span>
             </div>
-            <div style="display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 2px; color: #000;">
-              <span>Received (${delivery.payment_method || 'Cash'}):</span>
-              <span>Rs. ${Math.round(delivery.received_amount || 0).toLocaleString()}</span>
+            <div style="display: flex; justify-content: space-between; gap: 8px; font-weight: 700; margin-bottom: 2px; color: #000;">
+              <span>Received (${(delivery.payment_method || 'Cash').replace(/\bRs\.\s*/gi, '')}):</span>
+              <span style="white-space: nowrap; flex-shrink: 0;">Rs. ${Math.round(delivery.received_amount || 0).toLocaleString()}</span>
             </div>
             <div style="display: flex; justify-content: space-between; font-weight: 800; margin-bottom: 2px; color: #000;">
               <span>Balance:</span>
@@ -3341,9 +3913,18 @@ window.ShopSales = {
 
   async printReturnNote(returnId) {
     const ret = await window.api.getShopReturn(returnId);
-    if (!ret) return;
+    if (!ret) {
+      if (window.app && app.showAlert) {
+        app.showAlert({ title: 'Return Not Found', message: `Could not find return details for ID #${returnId}.` });
+      }
+      return;
+    }
 
-    const settings = app.settings || {};
+    let settings = app.settings;
+    if (!settings && window.api && window.api.getSettings) {
+      try { settings = await window.api.getSettings(); } catch (e) {}
+    }
+    settings = settings || {};
     const company = settings.company_name || 'Delicious Superstar Foods';
     const phone = settings.phone || '0315-6795995';
     const address = settings.address || 'Hasan Abdal';

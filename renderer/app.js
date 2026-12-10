@@ -4,6 +4,7 @@ const app = {
   isStockUnlocked: false,
   unlockedTabs: {},
   saleMode: 'retail',
+  showLanAddress: false,
 
   async init() {
     // 1. Immediately apply terminal role and UI restrictions first
@@ -50,6 +51,7 @@ const app = {
     }
     this.updateSaleModeUI();
     if (window.lucide) lucide.createIcons();
+    this.startLiveClock();
 
     if (window.api && window.api.onTriggerPriceChecker) {
       window.api.onTriggerPriceChecker(() => {
@@ -59,7 +61,7 @@ const app = {
 
     const initialPage = (this.lanConfig && this.lanConfig.role === 'packing') 
       ? 'carton-packing' 
-      : ((this.lanConfig && this.lanConfig.role === 'sales') ? 'shop-sales' : 'dashboard');
+      : ((this.lanConfig && (this.lanConfig.role === 'car-loading' || this.lanConfig.role === 'sales')) ? 'car-loading' : 'dashboard');
     this.navigate(initialPage);
 
     if (this.lanConfig && this.lanConfig.role === 'packing') {
@@ -356,6 +358,7 @@ const app = {
     } else {
       title.textContent = 'Delicious Superstar Foods';
     }
+    title.title = title.textContent;
   },
 
   navigate(page, args) {
@@ -369,10 +372,10 @@ const app = {
         });
         return;
       }
-      if (this.lanConfig.role === 'sales' && page !== 'shop-sales') {
+      if ((this.lanConfig.role === 'car-loading' || this.lanConfig.role === 'sales') && page !== 'car-loading') {
         this.showAlert({
           title: 'Restricted Terminal',
-          message: 'This PC is configured as a dedicated Sales Counter. To access other tabs, switch role using the button in the top bar.',
+          message: 'This PC is configured as a dedicated Cars & Loading Terminal. To access other tabs, switch role using the button in the top bar.',
           buttonText: 'OK'
         });
         return;
@@ -399,33 +402,56 @@ const app = {
       const isCurrent = btn.id === `nav-${page}` ||
         ((page === 'purchases' || page === 'item-purchases') && btn.id === 'nav-purchases') ||
         ((page === 'suppliers' || page === 'companies') && btn.id === 'nav-suppliers') ||
+        (page === 'chocolate' && btn.id === 'nav-raw-materials') ||
         (page === 'item-sales' && (btn.id === 'nav-proposals' || btn.id === 'nav-sales-history'));
       const icon = btn.querySelector('.nav-icon');
       const text = btn.querySelector('.nav-text');
+      if (icon && !icon.dataset.origColor) {
+        const match = icon.className.match(/\btext-[a-z]+-[0-9]+\b/);
+        if (match) icon.dataset.origColor = match[0];
+      }
       if (isCurrent) {
-        btn.classList.add('active');
+        btn.classList.add('active', 'bg-gradient-to-r', 'from-amber-400', 'via-amber-400', 'to-amber-500', 'text-slate-950', 'shadow-md', 'shadow-amber-500/20');
+        btn.classList.remove('hover:bg-slate-800/60');
         if (text) {
-          text.classList.add('bg-accent', 'text-slate-950', 'font-black', 'shadow-sm');
-          text.classList.remove('text-slate-300', 'group-hover:text-white', 'group-hover:bg-slate-800/60');
+          text.classList.add('text-slate-950', 'font-black');
+          text.classList.remove('text-slate-200', 'text-slate-300', 'group-hover:text-white', 'group-hover:bg-slate-800/80', 'group-hover:bg-slate-800/60', 'bg-accent', 'shadow-sm');
         }
         if (icon) {
-          icon.classList.add('bg-slate-900', 'border-amber-400', 'ring-2', 'ring-amber-400/40', 'shadow-sm');
-          icon.classList.remove('bg-slate-800/80', 'border-slate-700/60');
+          if (icon.dataset.origColor) icon.classList.remove(icon.dataset.origColor);
+          icon.classList.add('bg-slate-950/20', 'text-slate-950', 'border-slate-950/25', 'shadow-inner');
+          icon.classList.remove('bg-slate-800/90', 'bg-slate-800/80', 'border-slate-700/70', 'border-slate-700/60', 'ring-2', 'ring-amber-400/40', 'bg-slate-900', 'border-amber-400', 'shadow-sm');
         }
       } else {
-        btn.classList.remove('active');
+        btn.classList.remove('active', 'bg-gradient-to-r', 'from-amber-400', 'via-amber-400', 'to-amber-500', 'text-slate-950', 'shadow-md', 'shadow-amber-500/20');
+        btn.classList.add('hover:bg-slate-800/60');
         if (text) {
           text.classList.remove('bg-accent', 'text-slate-950', 'font-black', 'shadow-sm');
-          text.classList.add('text-slate-300', 'group-hover:text-white', 'group-hover:bg-slate-800/60');
+          text.classList.add('text-slate-200', 'group-hover:text-white');
         }
         if (icon) {
-          icon.classList.remove('bg-slate-900', 'border-amber-400', 'ring-2', 'ring-amber-400/40', 'shadow-sm');
+          icon.classList.remove('bg-slate-950/20', 'text-slate-950', 'border-slate-950/25', 'shadow-inner', 'bg-slate-900', 'border-amber-400', 'ring-2', 'ring-amber-400/40', 'shadow-sm');
           icon.classList.add('bg-slate-800/80', 'border-slate-700/60');
+          if (icon.dataset.origColor) icon.classList.add(icon.dataset.origColor);
         }
       }
     });
 
     const content = document.getElementById('app-content');
+
+    // If leaving shop-sales while editing a sale, cleanly reset edit state so returning to New Sale is fresh
+    if (this.currentPage === 'shop-sales' && page !== 'shop-sales') {
+      if (window.ShopSales && ShopSales.editingDeliveryId) {
+        ShopSales.resetForm();
+      }
+    }
+
+    // If navigating to shop-sales without an editDeliveryId, ensure any leftover edit state is cleared
+    if (page === 'shop-sales' && (!args || (!args.editDeliveryId && !args.id))) {
+      if (window.ShopSales && ShopSales.editingDeliveryId) {
+        ShopSales.resetForm();
+      }
+    }
 
     // Hide all existing tab panels
     const allPanels = content.querySelectorAll('.tab-page-panel');
@@ -443,12 +469,21 @@ const app = {
 
     panel.classList.remove('hidden');
 
+    // Always reset salesmen & suppliers khata tabs to main khata account view (hide transactions view)
+    if (page === 'customers' && window.Customers && typeof Customers.closeTransactionsView === 'function') {
+      Customers.closeTransactionsView();
+    }
+    if (page === 'suppliers' && window.Suppliers && typeof Suppliers.closeTransactionsView === 'function') {
+      Suppliers.closeTransactionsView();
+    }
+
     const hasErrorState = panel.innerHTML.includes('Error Loading Tab');
     const isBlank = !panel.firstElementChild || panel.innerHTML.trim() === '' || hasErrorState;
     const hasSpecificArgs = Boolean(args && (args.id || args.reset || args.force || Object.keys(args).length > 0));
 
-    // If user was editing a sale in proposal-form and now clicks "New Sale" without an edit ID, reset to new sale
-    const editingSaleToNewSale = (page === 'proposal-form' && window.SalesForm && SalesForm.editingSaleId && (!args || !args.id));
+    // If user was editing a sale in proposal-form or shop-sales and now clicks "New Sale" without an edit ID, reset to new sale
+    const editingSaleToNewSale = (page === 'proposal-form' && window.SalesForm && SalesForm.editingSaleId && (!args || !args.id)) ||
+      (page === 'shop-sales' && window.ShopSales && ShopSales.editingDeliveryId && (!args || (!args.editDeliveryId && !args.id)));
 
     if (page === 'proposal-form' || page === 'shop-sales') {
       content.style.overflow = 'hidden';
@@ -469,10 +504,18 @@ const app = {
           switch(page) {
             case 'dashboard': await (window.Dashboard || Dashboard).render(panel); break;
             case 'raw-materials': await (window.RawMaterials || RawMaterials).render(panel); break;
+            case 'chocolate': await (window.Chocolate || Chocolate).render(panel, args); break;
             case 'production': await (window.Production || Production).render(panel); break;
             case 'carton-packing': await (window.CartonPacking || CartonPacking).render(panel); break;
             case 'car-loading': await (window.CarLoading || CarLoading).render(panel); break;
-            case 'shop-sales': await (window.ShopSales || ShopSales).render(panel, args); break;
+            case 'shop-sales':
+              if (editingSaleToNewSale && window.ShopSales) {
+                ShopSales.editingDeliveryId = null;
+                ShopSales.editingInvoiceNo = null;
+                ShopSales.originalDeliveryItems = {};
+              }
+              await (window.ShopSales || ShopSales).render(panel, args);
+              break;
             case 'proposals': 
               if (window.Proposals && typeof window.Proposals.render === 'function') {
                 await window.Proposals.render(panel);
@@ -527,6 +570,8 @@ const app = {
       try {
         if (page === 'raw-materials' && window.RawMaterials && typeof RawMaterials.loadData === 'function') {
           RawMaterials.loadData();
+        } else if (page === 'chocolate' && window.Chocolate && typeof Chocolate.loadData === 'function') {
+          Chocolate.loadData();
         } else if (page === 'production' && window.Production && typeof Production.loadData === 'function') {
           Production.loadData();
         } else if (page === 'carton-packing' && window.CartonPacking && typeof CartonPacking.loadData === 'function') {
@@ -540,15 +585,32 @@ const app = {
         } else if (page === 'dashboard' && window.Dashboard && typeof Dashboard.loadStats === 'function') {
           Dashboard.loadStats();
         } else if (page === 'customers' && window.Customers && typeof Customers.loadData === 'function') {
+          if (typeof Customers.closeTransactionsView === 'function') {
+            Customers.closeTransactionsView();
+          }
           Customers.loadData();
+          if (Customers.selectedShopId && typeof Customers.selectShop === 'function') {
+            Customers.selectShop(Customers.selectedShopId);
+          }
         } else if (page === 'item-sales' && window.ItemSales && typeof ItemSales.loadData === 'function') {
           ItemSales.loadData();
         } else if (page === 'return-sales' && window.ReturnSales && typeof ReturnSales.loadData === 'function') {
           ReturnSales.loadData();
         } else if (page === 'item-purchases' && window.ItemPurchases && typeof ItemPurchases.loadData === 'function') {
           ItemPurchases.loadData();
+        } else if ((page === 'purchases' || page === 'item-purchases') && window.Purchases && typeof Purchases.loadData === 'function') {
+          Purchases.loadData();
         } else if (page === 'suppliers' && window.Suppliers && typeof Suppliers.loadData === 'function') {
+          if (typeof Suppliers.closeTransactionsView === 'function') {
+            Suppliers.closeTransactionsView();
+          }
           Suppliers.loadData();
+          if (Suppliers.selectedSupplierId && typeof Suppliers.selectSupplier === 'function') {
+            Suppliers.selectSupplier(Suppliers.selectedSupplierId);
+          }
+        } else if (page === 'reports' && window.Reports) {
+          if (typeof Reports.loadData === 'function') Reports.loadData();
+          else if (typeof Reports.loadTabContent === 'function') Reports.loadTabContent();
         } else if (page === 'expenses' && window.Expenses && typeof Expenses.loadData === 'function') {
           Expenses.loadData();
         } else if (page === 'employees' && window.Employees && typeof Employees.loadData === 'function') {
@@ -1225,6 +1287,21 @@ const app = {
     } catch {
       return dateStr;
     }
+  },
+
+  startLiveClock() {
+    if (this._liveClockInterval) clearInterval(this._liveClockInterval);
+    const update = () => {
+      const timeStr = this.formatDateTime(new Date());
+      const clockElements = document.querySelectorAll('#dashboard-live-clock, .live-clock, [data-live-clock]');
+      clockElements.forEach(el => {
+        if (el && el.textContent !== timeStr) {
+          el.textContent = timeStr;
+        }
+      });
+    };
+    update();
+    this._liveClockInterval = setInterval(update, 1000);
   },
 
   formatDate(dateStr, createdAtStr) {
@@ -3709,6 +3786,11 @@ const app = {
     this.initLanEventListener();
   },
 
+  toggleLanAddressVisibility() {
+    this.showLanAddress = !this.showLanAddress;
+    this.updateTerminalUI();
+  },
+
   updateTerminalUI() {
     const role = (this.lanConfig && this.lanConfig.role) || 'main';
     const host = (this.lanConfig && this.lanConfig.serverHost) || '';
@@ -3716,6 +3798,17 @@ const app = {
     const roleText = document.getElementById('terminal-role-text');
     const roleBadge = document.getElementById('terminal-role-badge');
     const lanText = document.getElementById('lan-connection-text');
+    const toggleBtn = document.getElementById('lan-toggle-address-btn');
+
+    if (toggleBtn) {
+      if (this.showLanAddress) {
+        toggleBtn.innerHTML = '<i data-lucide="eye-off" class="w-3.5 h-3.5"></i>';
+        toggleBtn.title = 'Hide IP Address';
+      } else {
+        toggleBtn.innerHTML = '<i data-lucide="eye" class="w-3.5 h-3.5"></i>';
+        toggleBtn.title = 'View IP Address';
+      }
+    }
 
     if (role === 'packing') {
       if (roleText) roleText.textContent = '📦 PC 2: Packing Station';
@@ -3724,15 +3817,31 @@ const app = {
         const dot = roleBadge.querySelector('span');
         if (dot) dot.className = 'w-2 h-2 rounded-full bg-purple-600 animate-pulse';
       }
-      if (lanText) lanText.textContent = host ? (host.includes('127.0.0.1') || host.includes('localhost') ? 'Local Mode (127.0.0.1)' : `Host: ${host}`) : 'PC 1 Not Set';
-    } else if (role === 'sales') {
-      if (roleText) roleText.textContent = '🧾 PC 3: Sales Counter';
-      if (roleBadge) {
-        roleBadge.className = 'flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs';
-        const dot = roleBadge.querySelector('span');
-        if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-600 animate-pulse';
+      if (lanText) {
+        if (!host) {
+          lanText.textContent = 'PC 1 Not Set';
+        } else if (this.showLanAddress) {
+          lanText.textContent = (host.includes('127.0.0.1') || host.includes('localhost')) ? 'Local Mode (127.0.0.1)' : `Host: ${host}`;
+        } else {
+          lanText.textContent = (host.includes('127.0.0.1') || host.includes('localhost')) ? 'Local Mode' : 'Host Connected';
+        }
       }
-      if (lanText) lanText.textContent = host ? (host.includes('127.0.0.1') || host.includes('localhost') ? 'Local Mode (127.0.0.1)' : `Host: ${host}`) : 'PC 1 Not Set';
+    } else if (role === 'car-loading' || role === 'sales') {
+      if (roleText) roleText.textContent = '🚚 PC 3: Cars & Loading';
+      if (roleBadge) {
+        roleBadge.className = 'flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-blue-100 text-blue-900 border border-blue-300 shadow-2xs';
+        const dot = roleBadge.querySelector('span');
+        if (dot) dot.className = 'w-2 h-2 rounded-full bg-blue-600 animate-pulse';
+      }
+      if (lanText) {
+        if (!host) {
+          lanText.textContent = 'PC 1 Not Set';
+        } else if (this.showLanAddress) {
+          lanText.textContent = (host.includes('127.0.0.1') || host.includes('localhost')) ? 'Local Mode (127.0.0.1)' : `Host: ${host}`;
+        } else {
+          lanText.textContent = (host.includes('127.0.0.1') || host.includes('localhost')) ? 'Local Mode' : 'Host Connected';
+        }
+      }
     } else {
       if (roleText) roleText.textContent = '👑 PC 1: Main Server';
       if (roleBadge) {
@@ -3740,7 +3849,11 @@ const app = {
         const dot = roleBadge.querySelector('span');
         if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-600 animate-pulse';
       }
-      if (lanText) lanText.textContent = `Host Server Port 4321 (${localIp})`;
+      if (lanText) {
+        lanText.textContent = this.showLanAddress 
+          ? `Host Server Port 4321 (${localIp})` 
+          : 'Host Server Port 4321';
+      }
     }
     if (window.lucide) lucide.createIcons();
   },
@@ -3762,9 +3875,9 @@ const app = {
         }
       });
       sectionHeaders.forEach(h => h.classList.add('hidden'));
-    } else if (role === 'sales') {
+    } else if (role === 'car-loading' || role === 'sales') {
       allNavButtons.forEach(btn => {
-        if (btn.id === 'nav-shop-sales') {
+        if (btn.id === 'nav-car-loading') {
           btn.classList.remove('hidden');
         } else {
           btn.classList.add('hidden');
@@ -3835,7 +3948,64 @@ const app = {
 
   lanSyncDebounceTimer: null,
 
+  async syncDailyScansFromKv() {
+    try {
+      if (window.api && window.api.getKv) {
+        if (localStorage.getItem('icecream_daily_temp_scans_dirty') === '1' && window.api.setKv) {
+          const localVal = localStorage.getItem('icecream_daily_temp_scans') || '[]';
+          await window.api.setKv('icecream_daily_temp_scans', localVal);
+          localStorage.removeItem('icecream_daily_temp_scans_dirty');
+          return;
+        }
+        const val = await window.api.getKv('icecream_daily_temp_scans');
+        localStorage.setItem('icecream_daily_temp_scans', val || '[]');
+        if (window.CartonPacking) {
+          if (typeof CartonPacking.refreshScansUI === 'function') {
+            CartonPacking.refreshScansUI(false);
+          } else if (typeof CartonPacking.updateScanBadge === 'function') {
+            CartonPacking.updateScanBadge();
+          }
+        }
+      }
+    } catch (e) {}
+  },
+
+  async syncPreLoadingSlipsFromKv() {
+    try {
+      if (window.api && window.api.getKv) {
+        if (localStorage.getItem('icecream_pre_loading_slips_dirty') === '1' && window.api.setKv) {
+          const localVal = localStorage.getItem('icecream_pre_loading_slips') || '[]';
+          await window.api.setKv('icecream_pre_loading_slips', localVal);
+          localStorage.removeItem('icecream_pre_loading_slips_dirty');
+          return;
+        }
+        const val = await window.api.getKv('icecream_pre_loading_slips');
+        localStorage.setItem('icecream_pre_loading_slips', val || '[]');
+        if (this.currentPage === 'car-loading' && window.CarLoading && typeof CarLoading.renderUI === 'function') {
+          if (!document.getElementById('pre-slip-create-modal') && !document.getElementById('pre-load-scan-modal')) {
+            CarLoading.renderUI();
+          }
+        }
+      }
+    } catch (e) {}
+  },
+
   handleLanDataChanged(data) {
+    if (data && data.method === 'setKv' && data.key === 'icecream_daily_temp_scans') {
+      this.syncDailyScansFromKv();
+      return;
+    }
+
+    if (data && data.method === 'setKv' && data.key === 'icecream_pre_loading_slips') {
+      this.syncPreLoadingSlipsFromKv();
+      return;
+    }
+
+    if (data && (data.type === 'license-status' || data.method === 'setKv')) {
+      this.checkLicenseStatus();
+      return;
+    }
+
     if (data && data.method && ['setKv', 'saveAllKv', 'getKv', 'getAllKv'].includes(data.method)) {
       return;
     }
@@ -3857,6 +4027,7 @@ const app = {
         const p = this.currentPage;
         if (p === 'carton-packing' && window.CartonPacking && typeof CartonPacking.loadData === 'function') {
           CartonPacking.loadData();
+          this.syncDailyScansFromKv();
         } else if (p === 'shop-sales' && window.ShopSales && typeof ShopSales.loadData === 'function') {
           ShopSales.loadData();
         } else if (p === 'proposals' && window.Proposals && typeof Proposals.loadData === 'function') {
@@ -3872,14 +4043,24 @@ const app = {
           CarLoading.loadData();
         } else if (p === 'raw-materials' && window.RawMaterials && typeof RawMaterials.loadData === 'function') {
           RawMaterials.loadData();
+        } else if (p === 'chocolate' && window.Chocolate && typeof Chocolate.loadData === 'function') {
+          Chocolate.loadData();
         } else if (p === 'production' && window.Production && typeof Production.loadData === 'function') {
           Production.loadData();
         } else if (p === 'suppliers' && window.Suppliers && typeof Suppliers.loadData === 'function') {
           Suppliers.loadData();
-        } else if (p === 'reports' && window.Reports && typeof Reports.loadData === 'function') {
-          Reports.loadData();
+          if (Suppliers.selectedSupplierId && typeof Suppliers.selectSupplier === 'function') {
+            Suppliers.selectSupplier(Suppliers.selectedSupplierId);
+          }
+        } else if (p === 'purchases' && window.Purchases && typeof Purchases.loadData === 'function') {
+          Purchases.loadData();
+        } else if (p === 'reports' && window.Reports) {
+          if (typeof Reports.loadData === 'function') Reports.loadData();
+          else if (typeof Reports.loadTabContent === 'function') Reports.loadTabContent();
         } else if (p === 'expenses' && window.Expenses && typeof Expenses.loadData === 'function') {
           Expenses.loadData();
+        } else if (p === 'employees' && window.Employees && typeof Employees.loadData === 'function') {
+          Employees.loadData();
         } else if (p === 'proposal-form' && window.SalesForm) {
           if (typeof SalesForm.refreshStockIndicators === 'function') SalesForm.refreshStockIndicators();
           if (typeof SalesForm.refreshCustomers === 'function') SalesForm.refreshCustomers();
@@ -3892,9 +4073,11 @@ const app = {
       if (data && data.method && this.lanConfig && this.lanConfig.role === 'main') {
         const m = data.method;
         if (/^(saveShopDelivery|saveProposal|addSale)/i.test(m)) {
-          this.showToast?.('🧾 New sale recorded from Sales Counter terminal! Synced.', 'success');
+          this.showToast?.('🧾 New sale recorded! Synced.', 'success');
         } else if (/^(addPackedCarton|recordDailyBarcodeScan|bulkSetPackedCartonsStock)/i.test(m)) {
           this.showToast?.('📦 New stock recorded from Packing Station! Synced.', 'info');
+        } else if (/^(loadCarStock|unloadCarStock|updateCarLoadingBatch|deleteCarLoadingBatch|saveCar|deleteCar)/i.test(m)) {
+          this.showToast?.('🚚 Car loading updated from Cars & Loading terminal! Synced.', 'info');
         }
       }
     }, 150);
@@ -3922,7 +4105,8 @@ const app = {
       }
     } catch (e) {}
 
-    const curRole = (this.lanConfig && this.lanConfig.role) || 'main';
+    let curRole = (this.lanConfig && this.lanConfig.role) || 'main';
+    if (curRole === 'sales') curRole = 'car-loading';
     const localIp = (this.lanConfig && this.lanConfig.localIp) || '127.0.0.1';
     let host = (this.lanConfig && this.lanConfig.serverHost) || '';
 
@@ -3962,12 +4146,13 @@ const app = {
   },
 
   onTerminalRoleSelect(role) {
-    ['main', 'packing', 'sales'].forEach(r => {
+    const normalizedRole = role === 'sales' ? 'car-loading' : role;
+    ['main', 'packing', 'car-loading'].forEach(r => {
       const card = document.getElementById(`role-option-${r}`);
       const radio = document.querySelector(`input[name="terminal-role-choice"][value="${r}"]`);
-      if (radio) radio.checked = (r === role);
+      if (radio) radio.checked = (r === normalizedRole);
       if (card) {
-        if (r === role) {
+        if (r === normalizedRole) {
           card.classList.add('border-amber-400', 'bg-amber-50/40', 'ring-2', 'ring-amber-400/30');
           card.classList.remove('border-slate-200');
         } else {
@@ -3979,7 +4164,7 @@ const app = {
 
     const clientConfig = document.getElementById('modal-client-config');
     if (clientConfig) {
-      if (role === 'main') {
+      if (normalizedRole === 'main') {
         clientConfig.classList.add('hidden');
       } else {
         clientConfig.classList.remove('hidden');
@@ -4302,6 +4487,14 @@ const app = {
 
     if (panel.classList.contains('hidden')) {
       panel.classList.remove('hidden');
+
+    // Always reset salesmen & suppliers khata tabs to main khata account view (hide transactions view)
+    if (page === 'customers' && window.Customers && typeof Customers.closeTransactionsView === 'function') {
+      Customers.closeTransactionsView();
+    }
+    if (page === 'suppliers' && window.Suppliers && typeof Suppliers.closeTransactionsView === 'function') {
+      Suppliers.closeTransactionsView();
+    }
       if (chevron) chevron.style.transform = 'rotate(180deg)';
       const passInput = document.getElementById('expired-renew-password');
       if (passInput) passInput.focus();
@@ -4477,6 +4670,8 @@ const app = {
   }
 };
 
+window.app = app;
+
 window.storage = {
   get: (key) => {
     try {
@@ -4489,7 +4684,13 @@ window.storage = {
       const jsonStr = JSON.stringify(val);
       localStorage.setItem(key, jsonStr);
       if (window.api && window.api.setKv) {
-        window.api.setKv(key, jsonStr);
+        Promise.resolve(window.api.setKv(key, jsonStr))
+          .then(() => {
+            try { localStorage.removeItem(`${key}_dirty`); } catch (e) {}
+          })
+          .catch(() => {
+            try { localStorage.setItem(`${key}_dirty`, '1'); } catch (e) {}
+          });
       }
     } catch (e) {
       console.error("Storage set error:", e);

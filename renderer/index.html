@@ -107,6 +107,40 @@
       background: #475569;
     }
 
+    /* Enhanced visibility for all table footer total rows (1-2px larger than standard table rows) */
+    @media screen {
+      table:not(.receipt-table):not(.a5-table):not(.no-tfoot-zoom) > tfoot,
+      table:not(.receipt-table):not(.a5-table):not(.no-tfoot-zoom) > tfoot tr,
+      table:not(.receipt-table):not(.a5-table):not(.no-tfoot-zoom) > tfoot tr td,
+      table:not(.receipt-table):not(.a5-table):not(.no-tfoot-zoom) > tfoot tr th {
+        font-size: 13.5px !important;
+        line-height: 1.35 !important;
+      }
+
+      table:not(.receipt-table):not(.a5-table):not(.no-tfoot-zoom) > tfoot tr td *:not(i):not(svg):not(.text-\[9px\]):not(.text-\[9\.5px\]):not(.text-\[10px\]):not(.text-\[11px\]),
+      table:not(.receipt-table):not(.a5-table):not(.no-tfoot-zoom) > tfoot tr th *:not(i):not(svg):not(.text-\[9px\]):not(.text-\[9\.5px\]):not(.text-\[10px\]):not(.text-\[11px\]) {
+        font-size: 13.5px !important;
+      }
+
+      /* Keep sub-captions (like returned counts (-5) or unit breakdown) slightly smaller but still scaled up by 1.5-2px */
+      table:not(.receipt-table):not(.a5-table):not(.no-tfoot-zoom) > tfoot tr td .text-\[9px\],
+      table:not(.receipt-table):not(.a5-table):not(.no-tfoot-zoom) > tfoot tr td .text-\[9\.5px\],
+      table:not(.receipt-table):not(.a5-table):not(.no-tfoot-zoom) > tfoot tr td .text-\[10px\] {
+        font-size: 11.5px !important;
+      }
+      
+      table:not(.receipt-table):not(.a5-table):not(.no-tfoot-zoom) > tfoot tr td .text-\[11px\] {
+        font-size: 12.5px !important;
+      }
+      
+      /* Also scale sticky footer bars like salesman/supplier transaction summaries */
+      #cust-tx-table-footer, #sup-tx-table-footer, #ratelist-table-footer, #db-table-footer {
+        font-size: 13.5px !important;
+      }
+      #cust-tx-table-footer strong, #sup-tx-table-footer strong {
+        font-size: 14px !important;
+      }
+    }
 
     @media print {
       body, html, #receipt-print, .active-print-target, .active-print-target * {
@@ -452,138 +486,144 @@
 <body class="bg-gray-50 text-slate-800 font-sans h-screen flex overflow-hidden">
 
   <!-- Sidebar -->
-  <aside class="w-60 bg-slate-900 text-slate-300 flex flex-col no-print shrink-0 shadow-xl z-30">
+  <aside class="w-[205px] bg-gradient-to-b from-[#0f172a] via-[#111c38] to-[#0b1329] text-slate-200 flex flex-col no-print shrink-0 shadow-2xl z-30 border-r border-slate-800/90" style="width: 205px; min-width: 205px;">
     <div class="flex-1 flex flex-col min-h-0 overflow-y-auto sidebar-scroll">
       <!-- Logo Area -->
-      <div class="pt-4 pb-2.5 px-3 flex flex-col items-center justify-center border-b border-slate-800 gap-2 shrink-0">
-        <div class="w-36 h-36 flex items-center justify-center overflow-hidden rounded-2xl bg-white/5 border border-slate-700/50 p-1">
-          <img id="sidebar-logo" src="" alt="Delicious Superstar Foods Logo" class="w-full h-full hidden object-cover object-center rounded-xl">
+      <div class="pt-3.5 pb-3 px-2 flex flex-col items-center justify-center border-b border-slate-800/90 shrink-0">
+        <div class="w-36 h-36 flex items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-b from-white/10 to-white/5 border border-slate-700/60 p-1.5 shadow-inner backdrop-blur-xs">
+          <img id="sidebar-logo" src="" alt="Delicious Superstar Foods Logo" class="w-full h-full hidden object-cover object-center rounded-xl shadow-xs">
           <div id="sidebar-logo-placeholder" class="text-slate-500 flex flex-col items-center">
               <i data-lucide="image" class="w-12 h-12 opacity-20"></i>
           </div>
         </div>
-        <h1 id="sidebar-title" class="text-base font-bold text-white tracking-tight text-center px-1 leading-snug">Delicious Superstar Foods</h1>
+        <h1 id="sidebar-title" class="hidden"></h1>
       </div>
   
       <!-- Nav Links -->
       <nav class="flex-1 py-2 flex flex-col gap-1 px-2">
-        <button onclick="app.navigate('dashboard')" id="nav-dashboard" class="nav-btn group w-full flex items-center gap-2 p-1 rounded-xl text-left transition-all">
-          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-amber-400 shadow-2xs group-hover:border-slate-500 transition-all">
+        <button onclick="app.navigate('dashboard')" id="nav-dashboard" class="nav-btn group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-all hover:bg-slate-800/60 cursor-pointer">
+          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-amber-400 shadow-2xs transition-all">
             <i data-lucide="layout-dashboard" class="w-4 h-4 stroke-[2.2]"></i>
           </span>
-          <span class="nav-text flex-1 py-1.5 px-2 rounded-xl font-bold text-[13.5px] truncate transition-all text-slate-300 group-hover:text-white group-hover:bg-slate-800/60">
+          <span class="nav-text flex-1 font-bold text-[13.5px] truncate transition-all text-slate-200 group-hover:text-white">
             Dashboard
           </span>
         </button>
 
-        <div class="px-2 pt-2 pb-0.5 text-[10px] font-black uppercase tracking-wider text-slate-300/90">Factory Stages</div>
+        <div class="px-2.5 pt-3 pb-1 text-[10.5px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5 select-none">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-2xs"></span>
+          <span class="text-slate-300">Factory Stages</span>
+        </div>
 
-        <button onclick="app.navigate('raw-materials')" id="nav-raw-materials" class="nav-btn group w-full flex items-center gap-2 p-1 rounded-xl text-left transition-all">
-          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-emerald-400 shadow-2xs group-hover:border-slate-500 transition-all">
+        <button onclick="app.navigate('raw-materials')" id="nav-raw-materials" class="nav-btn group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-all hover:bg-slate-800/60 cursor-pointer">
+          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-emerald-400 shadow-2xs transition-all">
             <i data-lucide="boxes" class="w-4 h-4 stroke-[2.2]"></i>
           </span>
-          <span class="nav-text flex-1 py-1.5 px-2 rounded-xl font-bold text-[13.5px] truncate transition-all text-slate-300 group-hover:text-white group-hover:bg-slate-800/60">
+          <span class="nav-text flex-1 font-bold text-[13.5px] truncate transition-all text-slate-200 group-hover:text-white">
             1. Raw Materials
           </span>
         </button>
 
-        <button onclick="app.navigate('carton-packing')" id="nav-carton-packing" class="nav-btn group w-full flex items-center gap-2 p-1 rounded-xl text-left transition-all">
-          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-purple-400 shadow-2xs group-hover:border-slate-500 transition-all">
+        <button onclick="app.navigate('carton-packing')" id="nav-carton-packing" class="nav-btn group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-all hover:bg-slate-800/60 cursor-pointer">
+          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-purple-400 shadow-2xs transition-all">
             <i data-lucide="package" class="w-4 h-4 stroke-[2.2]"></i>
           </span>
-          <span class="nav-text flex-1 py-1.5 px-2 rounded-xl font-bold text-[13.5px] truncate transition-all text-slate-300 group-hover:text-white group-hover:bg-slate-800/60">
+          <span class="nav-text flex-1 font-bold text-[13.5px] truncate transition-all text-slate-200 group-hover:text-white">
             2. Carton Packing
           </span>
         </button>
 
-        <button onclick="app.navigate('car-loading')" id="nav-car-loading" class="nav-btn group w-full flex items-center gap-2 p-1 rounded-xl text-left transition-all">
-          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-blue-400 shadow-2xs group-hover:border-slate-500 transition-all">
+        <button onclick="app.navigate('car-loading')" id="nav-car-loading" class="nav-btn group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-all hover:bg-slate-800/60 cursor-pointer">
+          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-blue-400 shadow-2xs transition-all">
             <i data-lucide="truck" class="w-4 h-4 stroke-[2.2]"></i>
           </span>
-          <span class="nav-text flex-1 py-1.5 px-2 rounded-xl font-bold text-[13.5px] truncate transition-all text-slate-300 group-hover:text-white group-hover:bg-slate-800/60">
+          <span class="nav-text flex-1 font-bold text-[13.5px] truncate transition-all text-slate-200 group-hover:text-white">
             3. Cars &amp; Loading
           </span>
         </button>
 
-        <button onclick="app.navigate('shop-sales')" id="nav-shop-sales" class="nav-btn group w-full flex items-center gap-2 p-1 rounded-xl text-left transition-all">
-          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-amber-400 shadow-2xs group-hover:border-slate-500 transition-all">
+        <button onclick="app.navigate('shop-sales')" id="nav-shop-sales" class="nav-btn group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-all hover:bg-slate-800/60 cursor-pointer">
+          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-amber-400 shadow-2xs transition-all">
             <i data-lucide="shopping-cart" class="w-4 h-4 stroke-[2.2]"></i>
           </span>
-          <span class="nav-text flex-1 py-1.5 px-2 rounded-xl font-bold text-[13.5px] truncate transition-all text-slate-300 group-hover:text-white group-hover:bg-slate-800/60">
+          <span class="nav-text flex-1 font-bold text-[13.5px] truncate transition-all text-slate-200 group-hover:text-white">
             4. New Sale
           </span>
         </button>
 
-        <div class="px-2 pt-2 pb-0.5 text-[10px] font-black uppercase tracking-wider text-slate-300/90">Records &amp; Accounts</div>
+        <div class="px-2.5 pt-3.5 pb-1 text-[10.5px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5 select-none">
+          <span class="w-1.5 h-1.5 rounded-full bg-blue-400 shadow-2xs"></span>
+          <span class="text-slate-300">Records &amp; Accounts</span>
+        </div>
 
-        <button onclick="app.navigate('proposals')" id="nav-proposals" class="nav-btn group w-full flex items-center gap-2 p-1 rounded-xl text-left transition-all">
-          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-slate-300 shadow-2xs group-hover:border-slate-500 transition-all">
+        <button onclick="app.navigate('proposals')" id="nav-proposals" class="nav-btn group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-all hover:bg-slate-800/60 cursor-pointer">
+          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-amber-400 shadow-2xs transition-all">
             <i data-lucide="history" class="w-4 h-4 stroke-[2.2]"></i>
           </span>
-          <span class="nav-text flex-1 py-1.5 px-2 rounded-xl font-bold text-[13.5px] truncate transition-all text-slate-300 group-hover:text-white group-hover:bg-slate-800/60">
+          <span class="nav-text flex-1 font-bold text-[13.5px] truncate transition-all text-slate-200 group-hover:text-white">
             Sales History
           </span>
         </button>
 
-        <button onclick="app.navigate('purchases')" id="nav-purchases" class="nav-btn group w-full flex items-center gap-2 p-1 rounded-xl text-left transition-all">
-          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-slate-300 shadow-2xs group-hover:border-slate-500 transition-all">
+        <button onclick="app.navigate('purchases')" id="nav-purchases" class="nav-btn group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-all hover:bg-slate-800/60 cursor-pointer">
+          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-emerald-400 shadow-2xs transition-all">
             <i data-lucide="shopping-bag" class="w-4 h-4 stroke-[2.2]"></i>
           </span>
-          <span class="nav-text flex-1 py-1.5 px-2 rounded-xl font-bold text-[13.5px] truncate transition-all text-slate-300 group-hover:text-white group-hover:bg-slate-800/60">
+          <span class="nav-text flex-1 font-bold text-[13.5px] truncate transition-all text-slate-200 group-hover:text-white">
             Purchases
           </span>
         </button>
 
-        <button onclick="app.navigate('suppliers')" id="nav-suppliers" class="nav-btn group w-full flex items-center gap-2 p-1 rounded-xl text-left transition-all">
-          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-slate-300 shadow-2xs group-hover:border-slate-500 transition-all">
+        <button onclick="app.navigate('suppliers')" id="nav-suppliers" class="nav-btn group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-all hover:bg-slate-800/60 cursor-pointer">
+          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-sky-400 shadow-2xs transition-all">
             <i data-lucide="users" class="w-4 h-4 stroke-[2.2]"></i>
           </span>
-          <span class="nav-text flex-1 py-1.5 px-2 rounded-xl font-bold text-[13.5px] truncate transition-all text-slate-300 group-hover:text-white group-hover:bg-slate-800/60">
+          <span class="nav-text flex-1 font-bold text-[13.5px] truncate transition-all text-slate-200 group-hover:text-white">
             Suppliers / Khata
           </span>
         </button>
 
-        <button onclick="app.navigate('customers')" id="nav-customers" class="nav-btn group w-full flex items-center gap-2 p-1 rounded-xl text-left transition-all">
-          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-slate-300 shadow-2xs group-hover:border-slate-500 transition-all">
+        <button onclick="app.navigate('customers')" id="nav-customers" class="nav-btn group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-all hover:bg-slate-800/60 cursor-pointer">
+          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-teal-400 shadow-2xs transition-all">
             <i data-lucide="user-check" class="w-4 h-4 stroke-[2.2]"></i>
           </span>
-          <span class="nav-text flex-1 py-1.5 px-2 rounded-xl font-bold text-[13.5px] truncate transition-all text-slate-300 group-hover:text-white group-hover:bg-slate-800/60">
+          <span class="nav-text flex-1 font-bold text-[13.5px] truncate transition-all text-slate-200 group-hover:text-white">
             Salesmen / Khata
           </span>
         </button>
 
-        <button onclick="app.navigate('reports')" id="nav-reports" class="nav-btn group w-full flex items-center gap-2 p-1 rounded-xl text-left transition-all">
-          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-slate-300 shadow-2xs group-hover:border-slate-500 transition-all">
+        <button onclick="app.navigate('reports')" id="nav-reports" class="nav-btn group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-all hover:bg-slate-800/60 cursor-pointer">
+          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-indigo-400 shadow-2xs transition-all">
             <i data-lucide="bar-chart-3" class="w-4 h-4 stroke-[2.2]"></i>
           </span>
-          <span class="nav-text flex-1 py-1.5 px-2 rounded-xl font-bold text-[13.5px] truncate transition-all text-slate-300 group-hover:text-white group-hover:bg-slate-800/60">
+          <span class="nav-text flex-1 font-bold text-[13.5px] truncate transition-all text-slate-200 group-hover:text-white">
             Factory Reports
           </span>
         </button>
 
-        <button onclick="app.navigate('expenses')" id="nav-expenses" class="nav-btn group w-full flex items-center gap-2 p-1 rounded-xl text-left transition-all">
-          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-slate-300 shadow-2xs group-hover:border-slate-500 transition-all">
+        <button onclick="app.navigate('expenses')" id="nav-expenses" class="nav-btn group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-all hover:bg-slate-800/60 cursor-pointer">
+          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-rose-400 shadow-2xs transition-all">
             <i data-lucide="receipt" class="w-4 h-4 stroke-[2.2]"></i>
           </span>
-          <span class="nav-text flex-1 py-1.5 px-2 rounded-xl font-bold text-[13.5px] truncate transition-all text-slate-300 group-hover:text-white group-hover:bg-slate-800/60">
+          <span class="nav-text flex-1 font-bold text-[13.5px] truncate transition-all text-slate-200 group-hover:text-white">
             Expenses
           </span>
         </button>
 
-        <button onclick="app.navigate('employees')" id="nav-employees" class="nav-btn group w-full flex items-center gap-2 p-1 rounded-xl text-left transition-all">
-          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-slate-300 shadow-2xs group-hover:border-slate-500 transition-all">
+        <button onclick="app.navigate('employees')" id="nav-employees" class="nav-btn group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-all hover:bg-slate-800/60 cursor-pointer">
+          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-violet-400 shadow-2xs transition-all">
             <i data-lucide="users" class="w-4 h-4 stroke-[2.2]"></i>
           </span>
-          <span class="nav-text flex-1 py-1.5 px-2 rounded-xl font-bold text-[13.5px] truncate transition-all text-slate-300 group-hover:text-white group-hover:bg-slate-800/60">
+          <span class="nav-text flex-1 font-bold text-[13.5px] truncate transition-all text-slate-200 group-hover:text-white">
             Employees
           </span>
         </button>
 
-        <button onclick="app.navigate('settings')" id="nav-settings" class="nav-btn group w-full flex items-center gap-2 p-1 rounded-xl text-left transition-all">
-          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-slate-300 shadow-2xs group-hover:border-slate-500 transition-all">
+        <button onclick="app.navigate('settings')" id="nav-settings" class="nav-btn group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-all hover:bg-slate-800/60 cursor-pointer">
+          <span class="nav-icon w-7 h-7 flex items-center justify-center shrink-0 rounded-lg bg-slate-800/80 border border-slate-700/60 text-slate-300 shadow-2xs transition-all">
             <i data-lucide="settings" class="w-4 h-4 stroke-[2.2]"></i>
           </span>
-          <span class="nav-text flex-1 py-1.5 px-2 rounded-xl font-bold text-[13.5px] truncate transition-all text-slate-300 group-hover:text-white group-hover:bg-slate-800/60">
+          <span class="nav-text flex-1 font-bold text-[13.5px] truncate transition-all text-slate-200 group-hover:text-white">
             Settings
           </span>
         </button>
@@ -591,21 +631,21 @@
     </div>
 
     <!-- Zoom Controls for Laptop / PC Screens -->
-    <div class="px-3 py-2 border-t border-slate-800/80 bg-slate-950/40 flex items-center justify-between text-slate-300 select-none">
-      <span class="text-[10px] font-bold tracking-wider uppercase text-slate-300 flex items-center gap-1.5" title="Laptop / Screen Scale (Ctrl + / Ctrl -)">
+    <div class="px-3 py-2 border-t border-slate-800/90 bg-[#091020]/80 flex items-center justify-between text-slate-300 select-none">
+      <span class="text-[10px] font-bold tracking-wider uppercase text-slate-400 flex items-center gap-1.5" title="Laptop / Screen Scale (Ctrl + / Ctrl -)">
         <i data-lucide="laptop" class="w-3.5 h-3.5 text-blue-400"></i> Scale
       </span>
       <div class="flex items-center gap-1">
-        <button type="button" onclick="app.adjustZoom(-0.05)" title="Zoom Out (Ctrl -)" class="w-5 h-5 rounded flex items-center justify-center bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-black text-xs cursor-pointer transition-colors leading-none">-</button>
+        <button type="button" onclick="app.adjustZoom(-0.05)" title="Zoom Out (Ctrl -)" class="w-5 h-5 rounded-md flex items-center justify-center bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-xs cursor-pointer transition-colors leading-none border border-slate-700/60">-</button>
         <span id="sidebar-zoom-label" onclick="app.setZoom(1.0)" title="Reset to 100% Scale (Ctrl 0)" class="text-[10.5px] font-mono font-bold text-blue-400 px-1 cursor-pointer hover:underline tabular-nums" style="min-width: 34px; text-align: center;">100%</span>
-        <button type="button" onclick="app.adjustZoom(0.05)" title="Zoom In (Ctrl +)" class="w-5 h-5 rounded flex items-center justify-center bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-black text-xs cursor-pointer transition-colors leading-none">+</button>
+        <button type="button" onclick="app.adjustZoom(0.05)" title="Zoom In (Ctrl +)" class="w-5 h-5 rounded-md flex items-center justify-center bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-xs cursor-pointer transition-colors leading-none border border-slate-700/60">+</button>
       </div>
     </div>
 
     <!-- Bottom Sidebar Section (Credits & Contact) -->
-    <div class="p-3.5 border-t border-slate-800/80 bg-slate-950/60 shrink-0 text-center select-none">
+    <div class="p-3.5 border-t border-slate-800/90 bg-[#070d1a]/90 shrink-0 text-center select-none">
       <p class="text-sm font-bold text-slate-200 tracking-tight leading-tight">Software by <span class="text-amber-400 font-black">PrimeSoft</span></p>
-      <p class="text-[13px] font-medium text-slate-300 mt-1.5">Contact: <span class="text-white font-semibold text-[13px] tracking-wide tabular-nums">0309-5369472</span></p>
+      <p class="text-[13px] font-medium text-slate-400 mt-1.5">Contact: <span class="text-white font-bold text-[13px] tracking-wide tabular-nums">0309-5369472</span></p>
     </div>
   </aside>
   <script>
@@ -624,9 +664,12 @@
           <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
           <span id="terminal-role-text">👑 Main Server</span>
         </div>
-        <div id="lan-connection-indicator" class="flex items-center gap-1.5 text-xs font-bold text-slate-600">
-          <i data-lucide="wifi" class="w-3.5 h-3.5 text-emerald-600"></i>
-          <span id="lan-connection-text">Port 4321</span>
+        <div id="lan-connection-indicator" class="flex items-center gap-1 text-xs font-bold text-slate-600">
+          <i data-lucide="wifi" class="w-3.5 h-3.5 text-emerald-600 shrink-0"></i>
+          <span id="lan-connection-text">Host Server Port 4321</span>
+          <button type="button" id="lan-toggle-address-btn" onclick="app.toggleLanAddressVisibility()" class="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-all cursor-pointer flex items-center justify-center shrink-0" title="View IP Address">
+            <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+          </button>
         </div>
       </div>
 
@@ -1288,15 +1331,15 @@
             </div>
           </label>
 
-          <!-- Option 3: Sales Counter -->
-          <label class="relative flex items-start gap-3 p-3.5 rounded-xl border-2 cursor-pointer transition-all role-option border-slate-200 hover:border-slate-300" id="role-option-sales">
-            <input type="radio" name="terminal-role-choice" value="sales" class="mt-1" onchange="app.onTerminalRoleSelect('sales')">
+          <!-- Option 3: Cars & Loading -->
+          <label class="relative flex items-start gap-3 p-3.5 rounded-xl border-2 cursor-pointer transition-all role-option border-slate-200 hover:border-slate-300" id="role-option-car-loading">
+            <input type="radio" name="terminal-role-choice" value="car-loading" class="mt-1" onchange="app.onTerminalRoleSelect('car-loading')">
             <div class="flex-1">
               <div class="flex items-center gap-2">
-                <span class="font-black text-sm text-slate-900">🧾 PC 3: Sales Counter Terminal</span>
-                <span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-100 text-amber-800">New Sale POS Only</span>
+                <span class="font-black text-sm text-slate-900">🚚 PC 3: Cars &amp; Loading Terminal</span>
+                <span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-blue-100 text-blue-800">Cars &amp; Loading Only</span>
               </div>
-              <p class="text-xs text-slate-500 mt-1">Dedicated billing terminal for New Sale POS invoicing. Automatically reflects packed stock from PC 2.</p>
+              <p class="text-xs text-slate-500 mt-1">Dedicated terminal for Cars &amp; Loading and creating delivery loading slips. Automatically reflects packed stock from PC 2.</p>
             </div>
           </label>
         </div>
@@ -1528,6 +1571,7 @@
   <script src="pages/reports.js"></script>
   <script src="pages/settings.js"></script>
   <script src="pages/raw-materials.js"></script>
+  <script src="pages/chocolate.js"></script>
   <script src="pages/production.js"></script>
   <script src="pages/carton-packing.js"></script>
   <script src="pages/car-loading.js"></script>

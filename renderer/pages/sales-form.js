@@ -15,6 +15,8 @@ window.SalesForm = {
   customerPhone: '',
   customerBalance: 0,
   paymentMethod: 'Cash',
+  splitCashAmount: 0,
+  splitOnlineAmount: 0,
   additionalDiscount: 0,
   receivedAmount: 0,
   isReceivedManuallyEdited: false,
@@ -50,6 +52,8 @@ window.SalesForm = {
     this.customers = await window.api.getCustomers() || [];
     this.categoryLabels = await window.api.getCategoryLabels() || [];
     this.paymentMethod = 'Cash';
+    this.splitCashAmount = 0;
+    this.splitOnlineAmount = 0;
     this.cart = [];
     this.searchResults = [];
     this.highlightedSearchIndex = 0;
@@ -262,7 +266,7 @@ window.SalesForm = {
           </div>
 
           <!-- Product Search Box with Instant 1-Letter Dropdown & Barcode Scanner Ready -->
-          <div class="relative shrink-0 z-20" id="sf-search-container">
+          <div class="relative shrink-0 z-40" id="sf-search-container">
             <div class="relative bg-white rounded-xl shadow-xs border-2 border-amber-400 focus-within:ring-3 focus-within:ring-amber-100 transition-all">
               <i data-lucide="scan-barcode" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-amber-500"></i>
               <input type="text" 
@@ -290,13 +294,13 @@ window.SalesForm = {
             </div>
 
             <!-- Autocomplete Dropdown List (Tight single-line rows) -->
-            <div id="sf-search-dropdown" class="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden hidden max-h-[420px] overflow-y-auto z-50">
+            <div id="sf-search-dropdown" class="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden hidden max-h-[420px] overflow-y-auto z-[1500]">
               <!-- Injected dynamically via renderSearchDropdown() -->
             </div>
           </div>
 
           <!-- Cart Items Table: Full Width Fast Billing Grid -->
-          <div class="flex-1 bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden flex flex-col min-h-0">
+          <div class="flex-1 bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden flex flex-col min-h-0 relative z-10">
             <div class="px-3 py-1.5 border-b border-slate-100 bg-slate-50 flex justify-between items-center shrink-0 flex-wrap gap-2">
               <div class="flex items-center gap-2">
                 <i data-lucide="shopping-cart" class="w-4 h-4 text-amber-500"></i>
@@ -323,8 +327,18 @@ window.SalesForm = {
                 <div class="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-1.5 py-0.5 shadow-xs">
                   <span class="text-xs font-bold text-slate-600">Method:</span>
                   <div class="flex bg-slate-100 p-0.5 rounded-md border border-slate-200">
-                    <button type="button" id="btn-method-cash" onclick="SalesForm.setPaymentMethod('Cash')" class="px-2.5 py-0.5 text-[10px] font-black rounded transition-colors cursor-pointer ${this.paymentMethod === 'Cash' ? 'bg-slate-900 text-white shadow-xs hover:bg-slate-800 hover:text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'}">CASH</button>
-                    <button type="button" id="btn-method-online" onclick="SalesForm.setPaymentMethod('Online')" class="px-2.5 py-0.5 text-[10px] font-black rounded transition-colors cursor-pointer ${this.paymentMethod === 'Online' ? 'bg-indigo-600 text-white shadow-xs hover:bg-indigo-500 hover:text-white' : 'text-slate-600 hover:text-indigo-600 hover:bg-slate-200/50'}">ONLINE</button>
+                    <button type="button" id="btn-method-cash" onclick="SalesForm.setPaymentMethod('Cash')" class="px-2 py-0.5 text-[10px] font-black rounded transition-colors cursor-pointer ${this.paymentMethod === 'Cash' ? 'bg-slate-900 text-white shadow-xs hover:bg-slate-800 hover:text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'}">CASH</button>
+                    <button type="button" id="btn-method-online" onclick="SalesForm.setPaymentMethod('Online')" class="px-2 py-0.5 text-[10px] font-black rounded transition-colors cursor-pointer ${this.paymentMethod === 'Online' ? 'bg-indigo-600 text-white shadow-xs hover:bg-indigo-500 hover:text-white' : 'text-slate-600 hover:text-indigo-600 hover:bg-slate-200/50'}">ONLINE</button>
+                    <button type="button" id="btn-method-split" onclick="SalesForm.setPaymentMethod('Split')" class="px-2 py-0.5 text-[10px] font-black rounded transition-colors cursor-pointer ${this.paymentMethod === 'Split' ? 'bg-purple-600 text-white shadow-xs hover:bg-purple-500 hover:text-white' : 'text-slate-600 hover:text-purple-700 hover:bg-slate-200/50'}">BOTH</button>
+                  </div>
+                  <div id="sf-split-inputs" class="flex items-center gap-1 ${this.paymentMethod === 'Split' ? '' : 'hidden'}">
+                    <input type="number" min="0" step="any" id="sf-split-cash" value="${this.splitCashAmount || ''}" placeholder="Cash"
+                           oninput="SalesForm.onSplitPaymentChange('cash')"
+                           class="w-16 bg-slate-50 border border-slate-300 rounded px-1.5 py-0.5 text-[10px] font-black text-slate-900 text-right outline-none">
+                    <span class="text-[10px] font-bold text-slate-400">+</span>
+                    <input type="number" min="0" step="any" id="sf-split-online" value="${this.splitOnlineAmount || ''}" placeholder="Online"
+                           oninput="SalesForm.onSplitPaymentChange('online')"
+                           class="w-16 bg-indigo-50/70 border border-indigo-300 rounded px-1.5 py-0.5 text-[10px] font-black text-indigo-950 text-right outline-none">
                   </div>
                 </div>
               </div>
@@ -876,15 +890,76 @@ window.SalesForm = {
     this.paymentMethod = method;
     const btnCash = document.getElementById('btn-method-cash');
     const btnOnline = document.getElementById('btn-method-online');
-    if (!btnCash || !btnOnline) return;
+    const btnSplit = document.getElementById('btn-method-split');
+    const splitBox = document.getElementById('sf-split-inputs');
 
-    if (method === 'Online') {
-      btnOnline.className = 'px-2.5 py-0.5 text-[10px] font-black rounded transition-colors cursor-pointer bg-indigo-600 text-white shadow-xs hover:bg-indigo-500 hover:text-white';
-      btnCash.className = 'px-2.5 py-0.5 text-[10px] font-black rounded transition-colors cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-200/50';
-    } else {
-      btnCash.className = 'px-2.5 py-0.5 text-[10px] font-black rounded transition-colors cursor-pointer bg-slate-900 text-white shadow-xs hover:bg-slate-800 hover:text-white';
-      btnOnline.className = 'px-2.5 py-0.5 text-[10px] font-black rounded transition-colors cursor-pointer text-slate-600 hover:text-indigo-600 hover:bg-slate-200/50';
+    if (btnCash) {
+      btnCash.className = `px-2 py-0.5 text-[10px] font-black rounded transition-colors cursor-pointer ${method === 'Cash' ? 'bg-slate-900 text-white shadow-xs hover:bg-slate-800 hover:text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'}`;
     }
+    if (btnOnline) {
+      btnOnline.className = `px-2 py-0.5 text-[10px] font-black rounded transition-colors cursor-pointer ${method === 'Online' ? 'bg-indigo-600 text-white shadow-xs hover:bg-indigo-500 hover:text-white' : 'text-slate-600 hover:text-indigo-600 hover:bg-slate-200/50'}`;
+    }
+    if (btnSplit) {
+      btnSplit.className = `px-2 py-0.5 text-[10px] font-black rounded transition-colors cursor-pointer ${method === 'Split' ? 'bg-purple-600 text-white shadow-xs hover:bg-purple-500 hover:text-white' : 'text-slate-600 hover:text-purple-700 hover:bg-slate-200/50'}`;
+    }
+
+    if (splitBox) {
+      if (method === 'Split') {
+        splitBox.classList.remove('hidden');
+        const curRecv = Math.max(0, Number(document.getElementById('sf-received-amount')?.value) || 0);
+        if ((Number(this.splitCashAmount) || 0) + (Number(this.splitOnlineAmount) || 0) !== curRecv || ((Number(this.splitCashAmount) || 0) === 0 && (Number(this.splitOnlineAmount) || 0) === 0)) {
+          this.splitCashAmount = curRecv;
+          this.splitOnlineAmount = 0;
+        }
+        const cInp = document.getElementById('sf-split-cash');
+        const oInp = document.getElementById('sf-split-online');
+        if (cInp) cInp.value = this.splitCashAmount || '';
+        if (oInp) oInp.value = this.splitOnlineAmount || '';
+        setTimeout(() => oInp?.focus(), 30);
+      } else {
+        splitBox.classList.add('hidden');
+      }
+    }
+  },
+
+  onSplitPaymentChange(source = 'online') {
+    const totalRecv = Math.max(0, Number(document.getElementById('sf-received-amount')?.value) || 0);
+    const cInp = document.getElementById('sf-split-cash');
+    const oInp = document.getElementById('sf-split-online');
+
+    if (source === 'online') {
+      let o = Math.max(0, Number(oInp?.value) || 0);
+      if (o > totalRecv) {
+        o = totalRecv;
+        if (oInp) oInp.value = o;
+      }
+      const c = Math.max(0, totalRecv - o);
+      this.splitOnlineAmount = o;
+      this.splitCashAmount = c;
+      if (cInp) cInp.value = c || '';
+    } else {
+      let c = Math.max(0, Number(cInp?.value) || 0);
+      if (c > totalRecv) {
+        c = totalRecv;
+        if (cInp) cInp.value = c || '';
+      }
+      const o = Math.max(0, totalRecv - c);
+      this.splitCashAmount = c;
+      this.splitOnlineAmount = o;
+      if (oInp) oInp.value = o || '';
+    }
+  },
+
+  getFormattedPaymentMethod() {
+    if (this.paymentMethod === 'Split') {
+      const c = Math.round(Number(this.splitCashAmount) || 0);
+      const o = Math.round(Number(this.splitOnlineAmount) || 0);
+      if (c > 0 && o > 0) return `Cash: ${c.toLocaleString()} + Online: ${o.toLocaleString()}`;
+      if (o > 0) return 'Online';
+      if (c > 0) return 'Cash';
+      return 'Cash + Online';
+    }
+    return this.paymentMethod || 'Cash';
   },
 
   onReceivedInput(val) {
@@ -2299,7 +2374,7 @@ window.SalesForm = {
       status: saleStatus,
       received_amount: receivedAmount,
       discount: totalDiscount,
-      payment_method: this.paymentMethod || 'Cash',
+      payment_method: this.getFormattedPaymentMethod(),
       sale_mode: 'retail',
       items: items
     };
@@ -2664,7 +2739,7 @@ window.SalesForm = {
             <span style="font-size: 16.5px; font-weight: 700;">Rs. ${app.formatAmount(grandTotal)}</span>
           </div>
           <div style="display: flex; justify-content: space-between; margin-top: 2px; font-size: 12px; font-weight: 700;">
-            <span>RECEIVED (${paymentMethod.toUpperCase()}):</span>
+            <span>RECEIVED (${paymentMethod.replace(/\bRs\.\s*/gi, '').toUpperCase()}):</span>
             <span>Rs. ${app.formatAmount(receivedAmount)}</span>
           </div>
           ${remainingDue > 0 ? `

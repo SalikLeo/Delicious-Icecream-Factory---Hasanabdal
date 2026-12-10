@@ -212,53 +212,53 @@ const ReturnSales = {
         <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex-1 flex flex-col min-h-0">
           <div class="overflow-x-auto flex-1">
             <table class="w-full text-left text-xs border-collapse border border-slate-200">
-              <thead id="ret-table-head" class="bg-slate-100/90 text-[10px] font-black uppercase text-slate-500 border-b border-slate-200 sticky top-0 z-10">
-                <tr>
-                  <th class="py-2.5 px-2 text-center w-10 border-r border-slate-200 text-slate-400 font-black">#</th>
-                  <th onclick="ReturnSales.toggleSort('date')" class="py-2.5 px-3 border-r border-slate-200 whitespace-nowrap cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+              <thead id="ret-table-head" class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+                <tr class="bg-amber-100 border-b-2 border-amber-300">
+                  <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+                  <th onclick="ReturnSales.toggleSort('date')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 whitespace-nowrap cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-between gap-1">
                       <span>Date &amp; Time</span>
                       ${this.getSortIcon('date')}
                     </div>
                   </th>
-                  <th onclick="ReturnSales.toggleSort('return')" class="py-2.5 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="ReturnSales.toggleSort('return')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-between gap-1">
                       <span>Return #</span>
                       ${this.getSortIcon('return')}
                     </div>
                   </th>
-                  <th onclick="ReturnSales.toggleSort('invoice')" class="py-2.5 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="ReturnSales.toggleSort('invoice')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-between gap-1">
                       <span>Sale Inv #</span>
                       ${this.getSortIcon('invoice')}
                     </div>
                   </th>
-                  <th onclick="ReturnSales.toggleSort('shop')" class="py-2.5 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="ReturnSales.toggleSort('shop')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-between gap-1">
                       <span>Salesman</span>
                       ${this.getSortIcon('shop')}
                     </div>
                   </th>
-                  <th class="py-2.5 px-3 border-r border-slate-200 select-none">
+                  <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black select-none">
                     <span>Vehicle &amp; Restock Dest</span>
                   </th>
-                  <th class="py-2.5 px-3 border-r border-slate-200 select-none">
+                  <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black select-none">
                     <span>Returned Items Breakdown</span>
                   </th>
-                  <th onclick="ReturnSales.toggleSort('cartons')" class="py-2.5 px-2 text-center border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="ReturnSales.toggleSort('cartons')" class="bg-amber-100 py-2.5 px-2 text-center border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-center gap-1">
                       <span>Ctns</span>
                       ${this.getSortIcon('cartons')}
                     </div>
                   </th>
-                  <th onclick="ReturnSales.toggleSort('refund')" class="py-2.5 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="ReturnSales.toggleSort('refund')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-end gap-1">
                       <span>Total Refund</span>
                       ${this.getSortIcon('refund')}
                     </div>
                   </th>
-                  <th class="py-2.5 px-3 border-r border-slate-200 select-none">Reason</th>
-                  <th class="py-2.5 px-3 text-center">Actions</th>
+                  <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black select-none">Reason</th>
+                  <th class="bg-amber-100 py-2.5 px-3 text-center text-amber-950 font-black">Actions</th>
                 </tr>
               </thead>
               <tbody id="ret-table-body" class="divide-y divide-slate-100 font-semibold text-slate-700">
@@ -362,11 +362,11 @@ const ReturnSales = {
 
   getSortIcon(field) {
     if (this.sortField !== field) {
-      return `<i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-300 ml-1 inline-block"></i>`;
+      return `<i data-lucide="arrow-up-down" class="w-3 h-3 text-amber-800/40 ml-1 inline-block"></i>`;
     }
     return this.sortOrder === 'asc'
-      ? `<i data-lucide="arrow-up" class="w-3 h-3 text-amber-600 ml-1 inline-block"></i>`
-      : `<i data-lucide="arrow-down" class="w-3 h-3 text-amber-600 ml-1 inline-block"></i>`;
+      ? `<i data-lucide="arrow-up" class="w-3 h-3 text-amber-900 ml-1 inline-block"></i>`
+      : `<i data-lucide="arrow-down" class="w-3 h-3 text-amber-900 ml-1 inline-block"></i>`;
   },
 
   setPeriod(type) {
@@ -717,14 +717,16 @@ const ReturnSales = {
 
     if (tfoot) {
       tfoot.innerHTML = `
-        <tr class="bg-slate-100 text-slate-900">
-          <td colspan="7" class="py-2.5 px-3 text-right uppercase tracking-wider text-[11px] font-black border-r border-slate-300">
-            TOTAL FILTERED RETURNS (${list.length} Vouchers):
+        <tr class="bg-slate-100 text-slate-900 border-t-2 border-slate-300">
+          <td colspan="7" class="py-2.5 px-3 text-right uppercase tracking-wider font-black border-r border-slate-300">
+            <div class="font-black text-slate-900 text-sm">
+              <span class="text-amber-700 font-black">TOTAL FILTERED RETURNS:</span> (${list.length} Vouchers)
+            </div>
           </td>
-          <td class="py-2.5 px-2 text-center text-xs font-black text-rose-700 border-r border-slate-300 tabular-nums">
+          <td class="py-2.5 px-2 text-center text-sm font-black text-rose-700 border-r border-slate-300 tabular-nums">
             ${sumCartons.toLocaleString()} Ctns
           </td>
-          <td class="py-2.5 px-3 text-right text-xs font-black text-slate-900 border-r border-slate-300 tabular-nums whitespace-nowrap">
+          <td class="py-2.5 px-3 text-right text-sm font-black text-slate-900 border-r border-slate-300 tabular-nums whitespace-nowrap">
             Rs. ${Math.round(sumRefund).toLocaleString()}
           </td>
           <td colspan="2"></td>
@@ -755,6 +757,10 @@ const ReturnSales = {
       if (!ret) return;
       app.showToast(`Previewing Return Voucher ${ret.return_no}...`, 'info');
     }
+  },
+
+  printReturn(returnId) {
+    return this.printReturnVoucher(returnId);
   },
 
   async deleteReturn(returnId, returnNo) {

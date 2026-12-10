@@ -827,7 +827,6 @@ window.Production = {
                 <input type="text" id="pr-item-search" autocomplete="off"
                        placeholder="Type to search item (e.g. Chocbar, Mango Bar)..."
                        value="${defaultItem ? defaultItem.name : ''}"
-                       onfocus="Production.openItemDropdown()"
                        onclick="Production.openItemDropdown()"
                        oninput="Production.filterItemDropdown(this.value)"
                        onkeydown="Production.onItemKeydown(event)"
@@ -1109,10 +1108,6 @@ window.Production = {
     this.renderRowSelector(rowId);
     this.renderRowInputs(rowId);
     this.updateMaterialDropdowns();
-
-    setTimeout(() => {
-      document.getElementById(`${rowId}-search`)?.focus();
-    }, 50);
   },
 
   renderRowSelector(rowId) {
@@ -1150,7 +1145,6 @@ window.Production = {
         <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
         <input type="text" id="${rowId}-search" autocomplete="off"
                placeholder="Search material..."
-               onfocus="Production.openMaterialDropdown('${rowId}')"
                onclick="Production.openMaterialDropdown('${rowId}')"
                oninput="Production.filterMaterialDropdown('${rowId}', this.value)"
                onkeydown="Production.onMaterialSearchKeydown('${rowId}', event)"
@@ -1198,11 +1192,6 @@ window.Production = {
     this.renderRowSelector(rowId);
     this.renderRowInputs(rowId);
     this.updateMaterialDropdowns();
-
-    setTimeout(() => {
-      this.openMaterialDropdown(rowId);
-      document.getElementById(`${rowId}-search`)?.focus();
-    }, 40);
   },
 
   toggleMaterialDropdown(rowId) {
@@ -1406,8 +1395,8 @@ window.Production = {
           hint.innerHTML = `⚠️ Insufficient Stock! Only ${avail} ${mat.unit} available (need ${displayUsage})`;
         } else {
           hint.className = 'text-[10px] font-bold text-cyan-800 bg-cyan-50 border border-cyan-200 rounded px-2 py-0.5 block';
-          const leftAfter = Math.round((avail - totalQty) * 100) / 100;
-          hint.innerHTML = `<span class="text-slate-500 font-semibold">Deducting:</span> <b class="text-cyan-950">${displayUsage}</b> (Stock left: ${leftAfter} ${mat.unit})`;
+          const leftStockTxt = window.RawMaterials ? RawMaterials.formatStockDisplay(mat, avail - totalQty) : `${Math.round((avail - totalQty) * 100) / 100} ${mat.unit}`;
+          hint.innerHTML = `<span class="text-slate-500 font-semibold">Deducting:</span> <b class="text-cyan-950">${displayUsage}</b> (Stock left: ${leftStockTxt})`;
         }
         hint.classList.remove('hidden');
       } else {

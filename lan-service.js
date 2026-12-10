@@ -21,15 +21,30 @@ let heartbeatTimer = null;
 let pendingBroadcastTimer = null;
 let pendingBroadcastEvents = [];
 
-const MUTATION_REGEX = /^(save|add|update|delete|run|process|load|unload|pay|record|bulkSet|increment|toggle|create|clear|mark|sync|reconcile|import|receive|setAttendance)/i;
+const MUTATION_REGEX = /^(save|add|update|delete|run|process|load|unload|pay|record|bulkSet|increment|toggle|create|clear|mark|sync|reconcile|import|receive|setAttendance|recalculate)/i;
 
-function shouldBroadcastMethod(method) {
+function shouldBroadcastMethod(method, args = []) {
   if (!method) return false;
+  // Immediately broadcast license, daily scan counter, and pre-loading slips changes across terminals
+  if (method === 'setKv' && args && (args[0] === 'license_expires_at' || args[0] === 'icecream_daily_temp_scans' || args[0] === 'icecream_pre_loading_slips')) {
+    return true;
+  }
   // Ignore KV storage operations (settings/license timestamp checks) to prevent recursive event loops
   if (['setKv', 'saveAllKv', 'getKv', 'getAllKv'].includes(method)) {
     return false;
   }
   return MUTATION_REGEX.test(method);
+}
+
+function isLicenseExpired() {
+  if (!localDb || typeof localDb.getKv !== 'function') return false;
+  try {
+    const rawExp = localDb.getKv('license_expires_at');
+    if (rawExp && !isNaN(Number(rawExp)) && Number(rawExp) > 0) {
+      return Date.now() >= Number(rawExp);
+    }
+  } catch (e) {}
+  return false;
 }
 
 // Terminal configuration path in user data
@@ -195,13 +210,22 @@ function startServer(db, port = DEFAULT_PORT) {
             return;
           }
 
+          // If software license / hosting timer has expired on Main PC, block remote mutations from terminals
+          if (isLicenseExpired() && !['getKv', 'setKv', 'saveAllKv', 'getAllKv'].includes(method)) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ success: false, error: 'Hosting / Software license expired. Please renew on Main Server.' }));
+            return;
+          }
+
           // If any arguments were serialized as null (from undefined in JSON), restore to undefined so default parameter values work
           const sanitizedArgs = (Array.isArray(args) ? args : []).map(a => (a === null ? undefined : a));
           const result = await localDb[method](...sanitizedArgs);
 
           // If this was a write / mutation method, broadcast update to all connected terminals
-          if (shouldBroadcastMethod(method)) {
-            broadcastEvent({ type: 'data-changed', method: method, timestamp: Date.now() });
+          if (shouldBroadcastMethod(method, sanitizedArgs)) {
+            const payload = { type: 'data-changed', method: method, timestamp: Date.now() };
+            if (method === 'setKv' && sanitizedArgs[0]) payload.key = sanitizedArgs[0];
+            broadcastEvent(payload);
           }
 
           res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -267,31 +291,43 @@ function broadcastEvent(data) {
 
   pendingBroadcastTimer = setTimeout(() => {
     pendingBroadcastTimer = null;
-    const latestEvent = pendingBroadcastEvents[pendingBroadcastEvents.length - 1];
+    const events = pendingBroadcastEvents;
     pendingBroadcastEvents = [];
-    if (!latestEvent) return;
+    if (!events || events.length === 0) return;
 
-    const msg = `data: ${JSON.stringify(latestEvent)}\n\n`;
-    const dead = [];
-    for (const client of sseClients) {
-      try {
-        client.write(msg);
-      } catch (e) {
-        dead.push(client);
-      }
+    // Deduplicate by method + key so a trailing setKv never swallows a car/sales/packing mutation
+    const uniqueMap = new Map();
+    for (const ev of events) {
+      const k = `${ev.type || 'data-changed'}:${ev.method || ''}:${ev.key || ''}`;
+      uniqueMap.set(k, ev);
     }
-    if (dead.length > 0) {
-      sseClients = sseClients.filter(c => !dead.includes(c));
-    }
-    // Also notify local Electron windows
-    try {
-      const windows = BrowserWindow.getAllWindows();
-      for (const win of windows) {
-        if (!win.isDestroyed() && win.webContents) {
-          win.webContents.send('lan-data-changed', latestEvent);
+
+    const windows = (() => {
+      try { return BrowserWindow.getAllWindows(); } catch (e) { return []; }
+    })();
+
+    for (const ev of uniqueMap.values()) {
+      const msg = `data: ${JSON.stringify(ev)}\n\n`;
+      const dead = [];
+      for (const client of sseClients) {
+        try {
+          client.write(msg);
+        } catch (e) {
+          dead.push(client);
         }
       }
-    } catch (e) {}
+      if (dead.length > 0) {
+        sseClients = sseClients.filter(c => !dead.includes(c));
+      }
+      // Also notify local Electron windows
+      for (const win of windows) {
+        try {
+          if (!win.isDestroyed() && win.webContents) {
+            win.webContents.send('lan-data-changed', ev);
+          }
+        } catch (e) {}
+      }
+    }
   }, 100);
 }
 
@@ -466,15 +502,17 @@ function createDbProxy(db) {
 
           // Default: execute locally on Master SQLite database (PC 1)
           const res = target[prop](...args);
-          // If Main Server executed a mutation, broadcast update to all connected terminals
-          if (httpServer && shouldBroadcastMethod(prop)) {
+          // If Main Server executed a mutation, broadcast update to all connected terminals and local windows
+          if (shouldBroadcastMethod(prop, args)) {
+            const payload = { type: 'data-changed', method: prop, timestamp: Date.now() };
+            if (prop === 'setKv' && args && args[0]) payload.key = args[0];
             if (res && typeof res.then === 'function') {
               res.then(val => {
-                broadcastEvent({ type: 'data-changed', method: prop, timestamp: Date.now() });
+                broadcastEvent(payload);
                 return val;
               }).catch(() => {});
             } else {
-              broadcastEvent({ type: 'data-changed', method: prop, timestamp: Date.now() });
+              broadcastEvent(payload);
             }
           }
           return res;

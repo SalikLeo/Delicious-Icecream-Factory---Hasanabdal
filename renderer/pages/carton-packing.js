@@ -4,6 +4,7 @@ window.CartonPacking = {
   singleItems: [],
   batches: [],
   rawMaterials: [],
+  selectedScanIds: [],
   activeTab: 'inventory', // 'inventory' | 'batches'
   searchQuery: '',
   packageFilter: 'all', // 'all' | 'carton' | 'shoper'
@@ -13,6 +14,7 @@ window.CartonPacking = {
   selectedDate: new Date().toISOString().slice(0, 10),
   startDate: new Date().toISOString().slice(0, 10),
   endDate: new Date().toISOString().slice(0, 10),
+  expandedPackingBatches: new Set(),
 
   async render(container) {
     this.container = container;
@@ -74,22 +76,22 @@ window.CartonPacking = {
             <p class="text-xs text-slate-300 font-medium">Produce and pack sellable cartons or shopers directly from raw materials.</p>
           </div>
           <div class="flex items-center gap-2.5 flex-wrap">
-            <button onclick="CartonPacking.openScanCounterModal()" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-black text-xs rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer" title="Daily Production Barcode Scanner & Temp List">
-              <i data-lucide="scan-line" class="w-4 h-4 text-indigo-200"></i>
+            <button onclick="CartonPacking.openScanCounterModal()" class="px-4 py-2.5 bg-white hover:bg-slate-100 active:scale-95 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 transition-all shadow-xs flex items-center gap-2 cursor-pointer" title="Daily Production Barcode Scanner & Temp List">
+              <i data-lucide="scan-line" class="w-4 h-4 text-indigo-600"></i>
               <span>Daily Scan List</span>
-              <span class="pck-scan-badge px-2 py-0.5 text-[11px] rounded-full bg-indigo-800 text-white font-mono font-black border border-indigo-400/40">0</span>
+              <span class="pck-scan-badge px-2 py-0.5 text-[11px] rounded-full bg-indigo-100 text-indigo-800 font-mono font-black border border-indigo-200">0</span>
             </button>
-            <button onclick="app.openBarcodeStickerModal(null, 'carton')" class="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-black text-xs rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer" title="Print Barcode Stickers (Speed-X SP-650UL / 4Barcode)">
-              <i data-lucide="barcode" class="w-4 h-4"></i> Barcode Stickers
+            <button onclick="app.openBarcodeStickerModal(null, 'carton')" class="px-4 py-2.5 bg-white hover:bg-slate-100 active:scale-95 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 transition-all shadow-xs flex items-center gap-2 cursor-pointer" title="Print Barcode Stickers (Speed-X SP-650UL / 4Barcode)">
+              <i data-lucide="barcode" class="w-4 h-4 text-amber-600"></i> Barcode Stickers
             </button>
-            <button onclick="CartonPacking.openPackModal()" class="px-5 py-2.5 bg-purple-500 hover:bg-purple-400 active:scale-95 text-white font-black text-xs rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer">
+            <button onclick="CartonPacking.openCartonConfigModal()" class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 transition-all flex items-center gap-2 cursor-pointer shadow-xs active:scale-95">
+              <i data-lucide="settings" class="w-4 h-4 text-purple-600"></i> New Carton / Shoper
+            </button>
+            <button onclick="CartonPacking.printReport()" class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 transition-all flex items-center gap-2 cursor-pointer shadow-xs active:scale-95" title="Print Warehouse Stock Sheet">
+              <i data-lucide="printer" class="w-4 h-4 text-slate-600"></i> Print
+            </button>
+            <button onclick="CartonPacking.openPackModal()" class="px-5 py-2.5 bg-purple-600 hover:bg-purple-500 active:scale-95 text-white font-black text-xs rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer">
               <i data-lucide="package-plus" class="w-4 h-4"></i> Pack Stock Now
-            </button>
-            <button onclick="CartonPacking.openCartonConfigModal()" class="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs rounded-xl border border-slate-700 transition-all flex items-center gap-2 cursor-pointer">
-              <i data-lucide="settings" class="w-4 h-4 text-purple-400"></i> New Carton / Shoper
-            </button>
-            <button onclick="CartonPacking.printReport()" class="px-3.5 py-2.5 bg-slate-800/90 hover:bg-slate-800 text-white font-bold text-xs rounded-xl border border-slate-700 transition-all flex items-center gap-2 cursor-pointer" title="Print Warehouse Stock Sheet">
-              <i data-lucide="printer" class="w-4 h-4"></i> Print
             </button>
           </div>
         </div>
@@ -505,9 +507,30 @@ window.CartonPacking = {
     return list;
   },
 
+  getPackingEventKey(batch) {
+    if (!batch) return '';
+    const sharedMatch = (batch.raw_materials_summary || '').match(/\[Shared Batch\s+(PCK-[A-Z0-9-]+)\]/i);
+    if (sharedMatch) return sharedMatch[1].toUpperCase();
+    return (batch.packing_number || `single_${batch.id}`).toUpperCase();
+  },
+
+  togglePackingBatchGroup(key) {
+    if (!this.expandedPackingBatches) this.expandedPackingBatches = new Set();
+    const isExpanding = !this.expandedPackingBatches.has(key);
+    if (isExpanding) this.expandedPackingBatches.add(key);
+    else this.expandedPackingBatches.delete(key);
+
+    document.querySelectorAll(`tr[data-pck-batch-child="${key}"]`).forEach(row => {
+      row.classList.toggle('hidden', !isExpanding);
+    });
+    document.querySelectorAll(`[data-pck-batch-chevron="${key}"]`).forEach(icon => {
+      icon.classList.toggle('rotate-90', isExpanding);
+    });
+  },
+
   getPeriodStats() {
     const list = this.getFilteredBatches();
-    const totalBatches = list.length;
+    const totalBatches = new Set(list.map(b => this.getPackingEventKey(b))).size;
     const totalCartonsPacked = list.reduce((sum, b) => sum + (b.cartons_packed || 0), 0);
     const totalPiecesConsumed = list.reduce((sum, b) => sum + (b.total_pieces_consumed || 0), 0);
     const totalSaleValue = list.reduce((sum, b) => sum + ((b.cartons_packed || 0) * (b.carton_sale_price || 0)), 0);
@@ -544,11 +567,11 @@ window.CartonPacking = {
 
   getSortIcon(field) {
     if (this.sortField !== field) {
-      return `<i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-300 ml-1 inline-block"></i>`;
+      return `<i data-lucide="arrow-up-down" class="w-3 h-3 text-amber-800/40 ml-1 inline-block"></i>`;
     }
     return this.sortOrder === 'asc'
-      ? `<i data-lucide="arrow-up" class="w-3 h-3 text-purple-600 ml-1 inline-block"></i>`
-      : `<i data-lucide="arrow-down" class="w-3 h-3 text-purple-600 ml-1 inline-block"></i>`;
+      ? `<i data-lucide="arrow-up" class="w-3 h-3 text-amber-900 ml-1 inline-block"></i>`
+      : `<i data-lucide="arrow-down" class="w-3 h-3 text-amber-900 ml-1 inline-block"></i>`;
   },
 
   clearSearch() {
@@ -612,52 +635,52 @@ window.CartonPacking = {
     return `
       <div class="overflow-x-auto flex-1">
         <table class="w-full text-left text-xs border-collapse border border-slate-200">
-          <thead>
-            <tr class="bg-slate-50/80 border-b border-slate-200/80 text-[10px] font-black uppercase text-slate-600 tracking-wider">
-              <th class="py-2 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
-              <th onclick="CartonPacking.toggleSort('name')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+          <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+            <tr class="bg-amber-100 border-b-2 border-amber-300">
+              <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+              <th onclick="CartonPacking.toggleSort('name')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Item</span>
                   ${this.getSortIcon('name')}
                 </div>
               </th>
-              <th onclick="CartonPacking.toggleSort('spec')" class="py-2 px-3 text-center border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CartonPacking.toggleSort('spec')" class="bg-amber-100 py-2.5 px-3 text-center border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-center gap-1">
                   <span>Pack Size</span>
                   ${this.getSortIcon('spec')}
                 </div>
               </th>
-              <th onclick="CartonPacking.toggleSort('stock')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CartonPacking.toggleSort('stock')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Warehouse Stock</span>
                   ${this.getSortIcon('stock')}
                 </div>
               </th>
-              <th onclick="CartonPacking.toggleSort('loaded')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CartonPacking.toggleSort('loaded')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>In Cars</span>
                   ${this.getSortIcon('loaded')}
                 </div>
               </th>
-              <th onclick="CartonPacking.toggleSort('cost')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CartonPacking.toggleSort('cost')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Cost</span>
                   ${this.getSortIcon('cost')}
                 </div>
               </th>
-              <th onclick="CartonPacking.toggleSort('price')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CartonPacking.toggleSort('price')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Price</span>
                   ${this.getSortIcon('price')}
                 </div>
               </th>
-              <th onclick="CartonPacking.toggleSort('value')" class="py-2 px-3 text-right font-black text-slate-800 border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CartonPacking.toggleSort('value')" class="bg-amber-100 py-2.5 px-3 text-right font-black text-amber-950 border-r border-amber-200 cursor-pointer hover:bg-amber-200 select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Stock Value</span>
                   ${this.getSortIcon('value')}
                 </div>
               </th>
-              <th class="py-2 px-3 text-right">Actions</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-right text-amber-950 font-black">Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100 font-semibold text-slate-700">
@@ -772,7 +795,20 @@ window.CartonPacking = {
       `;
     }
 
-    const totalBatchesCount = batches.length;
+    const batchMap = new Map();
+    const groupedEntries = [];
+    batches.forEach(b => {
+      const key = this.getPackingEventKey(b);
+      if (batchMap.has(key)) {
+        batchMap.get(key).items.push(b);
+      } else {
+        const grp = { key, items: [b] };
+        batchMap.set(key, grp);
+        groupedEntries.push(grp);
+      }
+    });
+
+    const totalBatchesCount = groupedEntries.length;
     const totalPackedUnits = batches.reduce((sum, b) => sum + (Number(b.cartons_packed) || 0), 0);
     const totalPiecesUsed = batches.reduce((sum, b) => sum + (Number(b.total_pieces_consumed) || 0), 0);
     const grandTotalPackingCost = batches.reduce((sum, b) => sum + (Number(b.total_cost) || 0), 0);
@@ -780,106 +816,178 @@ window.CartonPacking = {
     const batchCtns = batches.filter(b => (b.package_type || 'carton') !== 'shoper').reduce((sum, b) => sum + (Number(b.cartons_packed) || 0), 0);
     const batchShopers = batches.filter(b => b.package_type === 'shoper').reduce((sum, b) => sum + (Number(b.cartons_packed) || 0), 0);
 
+    const renderSingleBatchRow = (b, rowNumCell, isChild = false, batchKey = '') => {
+      const isShoper = (b.package_type || 'carton') === 'shoper';
+      const unitAbbr = isShoper ? 'shoper' : 'ctn';
+      const unitsAbbr = isShoper ? 'shopers' : 'ctns';
+      const isExpanded = batchKey && this.expandedPackingBatches && this.expandedPackingBatches.has(batchKey);
+      const cleanMat = (b.raw_materials_summary || '')
+        .replace(/^\[Batch of \d+ items\]\s*/i, '')
+        .replace(/^\[Shared Batch\s+PCK-[A-Z0-9-]+\]\s*/i, '');
+
+      return `
+      <tr ${isChild ? `data-pck-batch-child="${batchKey}"` : ''} class="${isChild ? `${isExpanded ? '' : 'hidden'} bg-slate-50/90 hover:bg-slate-100/70 text-[11px]` : 'hover:bg-slate-50/60'} transition-colors">
+        <td class="py-1.5 px-2 text-center text-slate-600 font-bold border-r border-slate-200 text-xs">${rowNumCell}</td>
+        <td class="py-1.5 px-3 font-mono font-bold ${isChild ? 'text-slate-500 pl-6 text-[11px]' : 'text-purple-800'} border-r border-slate-200">${b.packing_number}</td>
+        <td class="py-1.5 px-3 font-mono text-slate-600 text-[11px] whitespace-nowrap border-r border-slate-200">${isChild ? '' : app.formatDateTime(b.date, b.created_at)}</td>
+        <td class="py-1.5 px-3 font-black text-slate-900 border-r border-slate-200">
+          <div class="flex items-center gap-1.5">
+            <span>${b.item_name}</span>
+            <span class="px-1.5 py-0.5 rounded ${isShoper ? 'bg-sky-50 text-sky-800 border border-sky-300' : 'bg-purple-50 text-purple-800 border border-purple-200'} text-[9px] font-black uppercase">
+              ${isShoper ? 'Shoper' : 'Carton'}
+            </span>
+          </div>
+        </td>
+        <td class="py-1.5 px-3 text-right font-black ${isShoper ? 'text-sky-700' : 'text-purple-700'} text-xs tabular-nums border-r border-slate-200">
+          +${b.cartons_packed} ${unitsAbbr}
+        </td>
+        <td class="py-1.5 px-3 text-center font-mono text-[11px] text-slate-500 border-r border-slate-200">${b.pieces_per_carton} pcs/${unitAbbr}</td>
+        <td class="py-1.5 px-3 text-slate-600 text-[11px] max-w-xs truncate border-r border-slate-200" title="${cleanMat || 'Standard ingredients'}">${isChild ? '' : (cleanMat || (b.total_pieces_consumed ? b.total_pieces_consumed + ' pcs' : 'Direct packed'))}</td>
+        <td class="py-1.5 px-3 text-right font-mono text-slate-700 tabular-nums border-r border-slate-200">Rs. ${b.carton_cost}</td>
+        <td class="py-1.5 px-3 text-right font-black text-slate-900 tabular-nums border-r border-slate-200">Rs. ${Math.round(b.total_cost).toLocaleString()}</td>
+        <td class="py-1.5 px-3 text-right font-black text-emerald-700 tabular-nums border-r border-slate-200">Rs. ${b.carton_sale_price}</td>
+        <td class="py-1.5 px-3 text-center whitespace-nowrap">
+          <div class="flex items-center justify-center gap-1.5">
+            <button onclick="CartonPacking.printPackingSlip(${b.id})" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs" title="Print Packing Voucher (A5)">
+              <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+            </button>
+            <button onclick="CartonPacking.openEditBatchModal(${b.id})" class="w-7 h-7 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs" title="Edit Packing Batch">
+              <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+            </button>
+            <button onclick="CartonPacking.deleteBatch(${b.id})" class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/70 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs" title="Delete &amp; Reverse Stock">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </td>
+      </tr>
+    `;
+    };
+
     return `
       <div class="overflow-x-auto flex-1">
         <table class="w-full text-left text-xs border-collapse border border-slate-200">
-          <thead>
-            <tr class="bg-slate-50/80 border-b border-slate-200/80 text-[10px] font-black uppercase text-slate-600 tracking-wider">
-              <th class="py-2 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
-              <th onclick="CartonPacking.toggleSort('packing_number')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+          <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+            <tr class="bg-amber-100 border-b-2 border-amber-300">
+              <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+              <th onclick="CartonPacking.toggleSort('packing_number')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Batch #</span>
                   ${this.getSortIcon('packing_number')}
                 </div>
               </th>
-              <th onclick="CartonPacking.toggleSort('date')" class="py-2 px-3 border-r border-slate-200 whitespace-nowrap min-w-[95px] cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CartonPacking.toggleSort('date')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 whitespace-nowrap min-w-[95px] cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Date</span>
                   ${this.getSortIcon('date')}
                 </div>
               </th>
-              <th onclick="CartonPacking.toggleSort('item_name')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CartonPacking.toggleSort('item_name')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-between gap-1">
                   <span>Item</span>
                   ${this.getSortIcon('item_name')}
                 </div>
               </th>
-              <th onclick="CartonPacking.toggleSort('cartons_packed')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CartonPacking.toggleSort('cartons_packed')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Packed</span>
                   ${this.getSortIcon('cartons_packed')}
                 </div>
               </th>
-              <th onclick="CartonPacking.toggleSort('pieces_per_carton')" class="py-2 px-3 text-center border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CartonPacking.toggleSort('pieces_per_carton')" class="bg-amber-100 py-2.5 px-3 text-center border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-center gap-1">
                   <span>Pack Size</span>
                   ${this.getSortIcon('pieces_per_carton')}
                 </div>
               </th>
-              <th class="py-2 px-3 text-left border-r border-slate-200">Materials Used</th>
-              <th onclick="CartonPacking.toggleSort('carton_cost')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th class="bg-amber-100 py-2.5 px-3 text-left border-r border-amber-200 text-amber-950 font-black">Materials Used</th>
+              <th onclick="CartonPacking.toggleSort('carton_cost')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Cost</span>
                   ${this.getSortIcon('carton_cost')}
                 </div>
               </th>
-              <th onclick="CartonPacking.toggleSort('total_cost')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CartonPacking.toggleSort('total_cost')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Total Cost</span>
                   ${this.getSortIcon('total_cost')}
                 </div>
               </th>
-              <th onclick="CartonPacking.toggleSort('carton_sale_price')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-100 select-none transition-colors">
+              <th onclick="CartonPacking.toggleSort('carton_sale_price')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                 <div class="flex items-center justify-end gap-1">
                   <span>Price</span>
                   ${this.getSortIcon('carton_sale_price')}
                 </div>
               </th>
-              <th class="py-2 px-3 text-center">Actions</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-center text-amber-950 font-black">Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100 font-semibold text-slate-700">
-            ${batches.map((b, idx) => {
-              const isShoper = (b.package_type || 'carton') === 'shoper';
-              const unitAbbr = isShoper ? 'shoper' : 'ctn';
-              const unitsAbbr = isShoper ? 'shopers' : 'ctns';
+            ${groupedEntries.map((grp, idx) => {
+              if (grp.items.length === 1) {
+                return renderSingleBatchRow(grp.items[0], idx + 1);
+              }
 
-              return `
-              <tr class="hover:bg-slate-50/60 transition-colors">
-                <td class="py-1.5 px-2 text-center text-slate-600 font-bold border-r border-slate-200 text-xs">${idx + 1}</td>
-                <td class="py-1.5 px-3 font-mono font-bold text-purple-800 border-r border-slate-200">${b.packing_number}</td>
-                <td class="py-1.5 px-3 font-mono text-slate-600 text-[11px] whitespace-nowrap border-r border-slate-200">${app.formatDateTime(b.date, b.created_at)}</td>
-                <td class="py-1.5 px-3 font-black text-slate-900 border-r border-slate-200">
-                  <div class="flex items-center gap-1.5">
-                    <span>${b.item_name}</span>
-                    <span class="px-1.5 py-0.5 rounded ${isShoper ? 'bg-sky-50 text-sky-800 border border-sky-300' : 'bg-purple-50 text-purple-800 border border-purple-200'} text-[9px] font-black uppercase">
-                      ${isShoper ? 'Shoper' : 'Carton'}
-                    </span>
-                  </div>
-                </td>
-                <td class="py-1.5 px-3 text-right font-black ${isShoper ? 'text-sky-700' : 'text-purple-700'} text-xs tabular-nums border-r border-slate-200">
-                  +${b.cartons_packed} ${unitsAbbr}
-                </td>
-                <td class="py-1.5 px-3 text-center font-mono text-[11px] text-slate-500 border-r border-slate-200">${b.pieces_per_carton} pcs/${unitAbbr}</td>
-                <td class="py-1.5 px-3 text-slate-600 text-[11px] max-w-xs truncate border-r border-slate-200" title="${b.raw_materials_summary || 'Standard ingredients'}">${b.raw_materials_summary || (b.total_pieces_consumed ? b.total_pieces_consumed + ' pcs' : 'Direct packed')}</td>
-                <td class="py-1.5 px-3 text-right font-mono text-slate-700 tabular-nums border-r border-slate-200">Rs. ${b.carton_cost}</td>
-                <td class="py-1.5 px-3 text-right font-black text-slate-900 tabular-nums border-r border-slate-200">Rs. ${Math.round(b.total_cost).toLocaleString()}</td>
-                <td class="py-1.5 px-3 text-right font-black text-emerald-700 tabular-nums border-r border-slate-200">Rs. ${b.carton_sale_price}</td>
-                <td class="py-1.5 px-3 text-center whitespace-nowrap">
-                  <div class="flex items-center justify-center gap-1.5">
-                    <button onclick="CartonPacking.printPackingSlip(${b.id})" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs" title="Print Packing Voucher (A5)">
-                      <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+              // Sort items so lead batch (matching grp.key) is first
+              const sortedItems = [...grp.items].sort((a, b) => {
+                if ((a.packing_number || '').toUpperCase() === grp.key) return -1;
+                if ((b.packing_number || '').toUpperCase() === grp.key) return 1;
+                return (a.id || 0) - (b.id || 0);
+              });
+              const lead = sortedItems[0];
+              const isExpanded = this.expandedPackingBatches && this.expandedPackingBatches.has(grp.key);
+              const grpUnits = sortedItems.reduce((s, x) => s + (Number(x.cartons_packed) || 0), 0);
+              const grpCtns = sortedItems.filter(x => (x.package_type || 'carton') !== 'shoper').reduce((s, x) => s + (Number(x.cartons_packed) || 0), 0);
+              const grpShopers = sortedItems.filter(x => x.package_type === 'shoper').reduce((s, x) => s + (Number(x.cartons_packed) || 0), 0);
+              const grpTotalCost = sortedItems.reduce((s, x) => s + (Number(x.total_cost) || 0), 0);
+              const grpTotalPcs = sortedItems.reduce((s, x) => s + (Number(x.total_pieces_consumed) || 0), 0);
+              const cleanMat = (lead.raw_materials_summary || '')
+                .replace(/^\[Batch of \d+ items\]\s*/i, '')
+                .replace(/^\[Shared Batch\s+PCK-[A-Z0-9-]+\]\s*/i, '');
+              const itemsLabel = sortedItems.map(x => `${x.cartons_packed} ${x.item_name}`).join(', ');
+              const packedParts = [];
+              if (grpCtns > 0) packedParts.push(`${grpCtns} ctns`);
+              if (grpShopers > 0) packedParts.push(`${grpShopers} shopers`);
+
+              const parentRow = `
+                <tr class="hover:bg-purple-50/40 transition-colors">
+                  <td class="py-1.5 px-2 text-center text-slate-600 font-bold border-r border-slate-200 text-xs">${idx + 1}</td>
+                  <td class="py-1.5 px-3 font-mono font-bold text-purple-800 border-r border-slate-200 whitespace-nowrap">
+                    <button type="button" onclick="CartonPacking.togglePackingBatchGroup('${grp.key}')"
+                            class="inline-flex items-center gap-1.5 text-left hover:text-purple-950 transition-colors cursor-pointer group">
+                      <span data-pck-batch-chevron="${grp.key}" class="inline-flex items-center justify-center w-4 h-4 rounded bg-purple-100 group-hover:bg-purple-200 text-purple-800 transition-transform ${isExpanded ? 'rotate-90' : ''}">
+                        <i data-lucide="chevron-right" class="w-3 h-3"></i>
+                      </span>
+                      <span>${lead.packing_number}</span>
                     </button>
-                    <button onclick="CartonPacking.openEditBatchModal(${b.id})" class="w-7 h-7 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs" title="Edit Packing Batch">
-                      <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                  </td>
+                  <td class="py-1.5 px-3 font-mono text-slate-600 text-[11px] whitespace-nowrap border-r border-slate-200">${app.formatDateTime(lead.date, lead.created_at)}</td>
+                  <td class="py-1.5 px-3 font-black text-slate-900 border-r border-slate-200">
+                    <button type="button" onclick="CartonPacking.togglePackingBatchGroup('${grp.key}')" class="flex items-center gap-1.5 text-left cursor-pointer hover:text-purple-800">
+                      <span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-200 text-[10px] font-black shrink-0">${sortedItems.length} Items</span>
+                      <span class="text-xs font-bold text-slate-700 truncate max-w-[200px]" title="${itemsLabel.replace(/"/g, '&quot;')}">${itemsLabel}</span>
                     </button>
-                    <button onclick="CartonPacking.deleteBatch(${b.id})" class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/70 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs" title="Delete &amp; Reverse Stock">
-                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            `;
+                  </td>
+                  <td class="py-1.5 px-3 text-right font-black text-purple-700 text-xs tabular-nums border-r border-slate-200">
+                    +${grpUnits} units
+                    ${packedParts.length > 0 ? `<div class="text-[9.5px] font-bold text-slate-500">${packedParts.join(' • ')}</div>` : ''}
+                  </td>
+                  <td class="py-1.5 px-3 text-center font-mono text-[11px] text-slate-500 border-r border-slate-200">${grpTotalPcs} pcs</td>
+                  <td class="py-1.5 px-3 text-slate-600 text-[11px] max-w-xs truncate border-r border-slate-200" title="${cleanMat || 'Standard ingredients'}">${cleanMat || `${grpTotalPcs} pcs`}</td>
+                  <td class="py-1.5 px-3 text-right font-mono text-slate-400 border-r border-slate-200">-</td>
+                  <td class="py-1.5 px-3 text-right font-black text-slate-900 tabular-nums border-r border-slate-200">Rs. ${Math.round(grpTotalCost).toLocaleString()}</td>
+                  <td class="py-1.5 px-3 text-right font-mono text-slate-400 border-r border-slate-200">-</td>
+                  <td class="py-1.5 px-3 text-center whitespace-nowrap">
+                    <div class="flex items-center justify-center gap-1.5">
+                      <button onclick="CartonPacking.printPackingSlip(${lead.id})" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs" title="Print Packing Voucher (A5)">
+                        <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              `;
+
+              const childRows = sortedItems.map(item => renderSingleBatchRow(item, '↳', true, grp.key)).join('');
+              return parentRow + childRows;
             }).join('')}
           </tbody>
           <tfoot class="bg-slate-100/95 border-t-2 border-slate-300 font-black text-xs text-slate-900 sticky bottom-0 z-10 shadow-sm">
@@ -959,7 +1067,6 @@ window.CartonPacking = {
                     <input type="text" id="pk-carton-search" autocomplete="off"
                            placeholder="Type to search product (e.g. Chocbar, Lolly)..."
                            value="${defaultCarton ? defaultCarton.carton_name : ''}"
-                           onfocus="CartonPacking.openCartonDropdown()"
                            onclick="CartonPacking.openCartonDropdown()"
                            oninput="CartonPacking.filterCartonDropdown(this.value)"
                            onkeydown="CartonPacking.onCartonKeydown(event)"
@@ -1310,19 +1417,19 @@ window.CartonPacking = {
     const rowId = 'pk-mat-row-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
     const div = document.createElement('div');
     div.id = rowId;
-    div.className = 'p-2 bg-white border border-slate-200/90 rounded-xl space-y-1 shadow-2xs hover:border-purple-300 transition-all';
+    div.className = 'px-2 py-1 bg-white border border-slate-200/90 rounded-lg space-y-0.5 shadow-2xs hover:border-purple-300 transition-all relative';
     div.innerHTML = `
       <div class="flex items-center gap-1.5">
         <input type="hidden" class="pk-mat-select" id="${rowId}-val" value="${defaultVal}">
         <div id="${rowId}-selector-wrap" class="flex-1 min-w-0 relative dropdown-wrap"></div>
         <div id="${rowId}-inputs-wrap" class="flex items-center gap-1 shrink-0"></div>
         <button type="button" onclick="CartonPacking.removeMaterialRow('${rowId}')" 
-                class="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0" 
+                class="w-5 h-5 flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer shrink-0" 
                 title="Remove row">
           <i data-lucide="x" class="w-3.5 h-3.5 stroke-[2.5]"></i>
         </button>
       </div>
-      <div id="${rowId}-hint" class="text-[10px] font-bold text-purple-700 bg-purple-50/70 border border-purple-200/60 rounded px-2 py-0.5 hidden"></div>
+      <div id="${rowId}-hint" class="text-[9.5px] font-bold text-purple-700 bg-purple-50/70 border border-purple-200/60 rounded px-1.5 py-0.5 hidden leading-tight"></div>
     `;
     list.appendChild(div);
     if (window.lucide) lucide.createIcons({ root: div });
@@ -1330,10 +1437,6 @@ window.CartonPacking = {
     this.renderRowSelector(rowId);
     this.renderRowInputs(rowId);
     this.updateMaterialDropdowns();
-
-    setTimeout(() => {
-      document.getElementById(`${rowId}-search`)?.focus();
-    }, 50);
   },
 
   renderRowSelector(rowId) {
@@ -1346,16 +1449,16 @@ window.CartonPacking = {
     if (val === 'chocolate') {
       const curChoc = (this.chocolateStock && this.chocolateStock.stock) || 0;
       selectorWrap.innerHTML = `
-        <div class="flex items-center justify-between px-2.5 py-1.5 bg-amber-50/90 border border-amber-300 rounded-lg text-xs font-black text-amber-950 select-none shadow-2xs min-w-0">
+        <div class="flex items-center justify-between px-2 py-1 bg-amber-50/90 border border-amber-300 rounded-md text-[11px] font-black text-amber-950 select-none shadow-2xs min-w-0">
           <div class="flex items-center gap-1.5 min-w-0">
-            <span class="text-xs shrink-0">🍫</span>
+            <span class="text-[11px] shrink-0">🍫</span>
             <span class="font-black text-amber-950 shrink-0">Prepared Chocolate</span>
-            <span class="text-[10.5px] font-bold text-amber-800 ml-1 truncate shrink min-w-0">(Stock: ${curChoc} L)</span>
+            <span class="text-[10px] font-bold text-amber-800 ml-1 truncate shrink min-w-0">(Stock: ${curChoc} L)</span>
           </div>
           <button type="button" onclick="CartonPacking.unselectRowMaterial('${rowId}')"
-                  class="ml-1.5 w-5 h-5 rounded-md hover:bg-amber-200/80 text-amber-900 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                  class="ml-1 w-4 h-4 rounded hover:bg-amber-200/80 text-amber-900 flex items-center justify-center cursor-pointer transition-colors shrink-0"
                   title="Unselect chocolate to choose another item">
-            <i data-lucide="x" class="w-3.5 h-3.5 stroke-[2.5]"></i>
+            <i data-lucide="x" class="w-3 h-3 stroke-[2.5]"></i>
           </button>
         </div>
       `;
@@ -1391,16 +1494,16 @@ window.CartonPacking = {
         fullStockTxt = stockTxt;
       }
       selectorWrap.innerHTML = `
-        <div class="flex items-center justify-between px-2.5 py-1.5 bg-purple-50/70 border border-purple-200 rounded-lg text-xs font-black text-slate-900 select-none shadow-2xs min-w-0">
+        <div class="flex items-center justify-between px-2 py-1 bg-purple-50/70 border border-purple-200 rounded-md text-[11px] font-black text-slate-900 select-none shadow-2xs min-w-0">
           <div class="flex items-center gap-1.5 min-w-0">
-            <i data-lucide="box" class="w-3.5 h-3.5 text-purple-600 shrink-0"></i>
+            <i data-lucide="box" class="w-3 h-3 text-purple-600 shrink-0"></i>
             <span class="font-black text-slate-900 shrink-0 max-w-[220px] truncate" title="${mat ? mat.name : 'Raw Material'}">${mat ? mat.name : 'Raw Material'}</span>
-            <span class="text-[10.5px] font-bold text-purple-700 ml-1 truncate shrink min-w-0" title="Available Stock: ${fullStockTxt}">(Stock: ${stockTxt})</span>
+            <span class="text-[10px] font-bold text-purple-700 ml-1 truncate shrink min-w-0" title="Available Stock: ${fullStockTxt}">(Stock: ${stockTxt})</span>
           </div>
           <button type="button" onclick="CartonPacking.unselectRowMaterial('${rowId}')"
-                  class="ml-1.5 w-5 h-5 rounded-md hover:bg-purple-200/80 text-slate-500 hover:text-purple-900 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                  class="ml-1 w-4 h-4 rounded hover:bg-purple-200/80 text-slate-500 hover:text-purple-900 flex items-center justify-center cursor-pointer transition-colors shrink-0"
                   title="Unselect material to choose another item">
-            <i data-lucide="x" class="w-3.5 h-3.5 stroke-[2.5]"></i>
+            <i data-lucide="x" class="w-3 h-3 stroke-[2.5]"></i>
           </button>
         </div>
       `;
@@ -1411,19 +1514,18 @@ window.CartonPacking = {
     // Unselected state: Search input with dropdown
     selectorWrap.innerHTML = `
       <div class="relative w-full">
-        <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
+        <i data-lucide="search" class="w-3 h-3 absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
         <input type="text" id="${rowId}-search" autocomplete="off"
                placeholder="Search material or chocolate..."
-               onfocus="CartonPacking.openMaterialDropdown('${rowId}')"
                onclick="CartonPacking.openMaterialDropdown('${rowId}')"
                oninput="CartonPacking.filterMaterialDropdown('${rowId}', this.value)"
                onkeydown="CartonPacking.onMaterialSearchKeydown('${rowId}', event)"
-               class="pk-mat-search w-full pl-8 pr-7 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-purple-500 transition-all cursor-pointer">
+               class="pk-mat-search w-full pl-7 pr-6 py-1 bg-slate-50 border border-slate-300 rounded-md text-[11px] font-bold text-slate-800 outline-none focus:bg-white focus:border-purple-500 transition-all cursor-pointer">
         <button type="button" onclick="CartonPacking.toggleMaterialDropdown('${rowId}')"
-                class="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center text-slate-400 hover:text-slate-700 cursor-pointer">
-          <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
+                class="absolute right-1 top-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center text-slate-400 hover:text-slate-700 cursor-pointer">
+          <i data-lucide="chevron-down" class="w-3 h-3"></i>
         </button>
-        <div id="${rowId}-dropdown" class="search-dropdown absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden hidden max-h-52 overflow-y-auto z-[1300] divide-y divide-slate-100">
+        <div id="${rowId}-dropdown" class="search-dropdown fixed bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden hidden max-h-56 overflow-y-auto z-[2200] divide-y divide-slate-100">
         </div>
       </div>
     `;
@@ -1452,6 +1554,15 @@ window.CartonPacking = {
     this.renderRowSelector(rowId);
     this.renderRowInputs(rowId);
     this.updateMaterialDropdowns();
+
+    if (itemId) {
+      const valInputs = Array.from(document.querySelectorAll('#pk-materials-list input[id$="-val"]'));
+      const hasEmptyRow = valInputs.some(inp => !inp.value);
+      const totalSelectable = (this.rawMaterials || []).length + 1; // raw materials + Prepared Chocolate
+      if (!hasEmptyRow && valInputs.length < totalSelectable) {
+        this.addMaterialDeductionRow();
+      }
+    }
   },
 
   unselectRowMaterial(rowId) {
@@ -1462,11 +1573,6 @@ window.CartonPacking = {
     this.renderRowSelector(rowId);
     this.renderRowInputs(rowId);
     this.updateMaterialDropdowns();
-
-    setTimeout(() => {
-      this.openMaterialDropdown(rowId);
-      document.getElementById(`${rowId}-search`)?.focus();
-    }, 40);
   },
 
   toggleMaterialDropdown(rowId) {
@@ -1548,6 +1654,7 @@ window.CartonPacking = {
         </div>
       `;
       dropdown.classList.remove('hidden');
+      this.positionMaterialDropdown(rowId);
       return;
     }
 
@@ -1594,7 +1701,32 @@ window.CartonPacking = {
     }).join('');
 
     dropdown.classList.remove('hidden');
+    this.positionMaterialDropdown(rowId);
     if (window.lucide) lucide.createIcons({ root: dropdown });
+  },
+
+  positionMaterialDropdown(rowId) {
+    const input = document.getElementById(`${rowId}-search`);
+    const dropdown = document.getElementById(`${rowId}-dropdown`);
+    if (!input || !dropdown) return;
+
+    const rect = input.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const maxH = 224;
+
+    dropdown.style.left = `${rect.left}px`;
+    dropdown.style.width = `${rect.width}px`;
+
+    if (spaceBelow < 160 && spaceAbove > spaceBelow) {
+      dropdown.style.top = 'auto';
+      dropdown.style.bottom = `${window.innerHeight - rect.top + 4}px`;
+      dropdown.style.maxHeight = `${Math.min(maxH, spaceAbove)}px`;
+    } else {
+      dropdown.style.bottom = 'auto';
+      dropdown.style.top = `${rect.bottom + 4}px`;
+      dropdown.style.maxHeight = `${Math.min(maxH, Math.max(140, spaceBelow))}px`;
+    }
   },
 
   renderRowInputs(rowId) {
@@ -1610,12 +1742,12 @@ window.CartonPacking = {
 
     if (isChocolate) {
       wrap.innerHTML = `
-        <div class="relative w-28">
+        <div class="relative w-24">
           <input type="number" step="any" min="0" placeholder="0"
                  oninput="CartonPacking.syncRowStock('${rowId}')"
-                 class="pk-mat-qty w-full pr-14 pl-2 py-1.5 bg-amber-50/60 border border-amber-300 rounded-lg text-xs font-black text-amber-950 outline-none tabular-nums focus:bg-white focus:border-amber-600 text-right"
+                 class="pk-mat-qty w-full pr-11 pl-2 py-1 bg-amber-50/60 border border-amber-300 rounded-md text-[11px] font-black text-amber-950 outline-none tabular-nums focus:bg-white focus:border-amber-600 text-right"
                  title="Quantity of Chocolate consumed in Liters">
-          <span class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-amber-800 pointer-events-none">Liter</span>
+          <span class="absolute right-1.5 top-1/2 -translate-y-1/2 text-[9.5px] font-bold text-amber-800 pointer-events-none">Liter</span>
         </div>
       `;
       this.syncRowStock(rowId);
@@ -1639,34 +1771,34 @@ window.CartonPacking = {
 
     if (isBulk) {
       wrap.innerHTML = `
-        <div class="relative w-28">
-          <input type="number" step="any" min="0" placeholder="0"
-                 oninput="CartonPacking.syncRowStock('${rowId}')"
-                 class="pk-mat-packs w-full pr-14 pl-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-black text-slate-900 outline-none tabular-nums focus:bg-white focus:border-purple-500 text-right"
-                 title="Packs consumed">
-          <span class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-500 uppercase pointer-events-none">${packUnit}</span>
-        </div>
-
-        <span class="text-xs font-bold text-slate-400 shrink-0">+</span>
-
         <div class="relative w-24">
           <input type="number" step="any" min="0" placeholder="0"
                  oninput="CartonPacking.syncRowStock('${rowId}')"
-                 class="pk-mat-loose w-full pr-10 pl-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-black text-slate-900 outline-none tabular-nums focus:bg-white focus:border-purple-500 text-right"
+                 class="pk-mat-packs w-full pr-11 pl-2 py-1 bg-slate-50 border border-slate-200 rounded-md text-[11px] font-black text-slate-900 outline-none tabular-nums focus:bg-white focus:border-purple-500 text-right"
+                 title="Packs consumed">
+          <span class="absolute right-1.5 top-1/2 -translate-y-1/2 text-[9.5px] font-bold text-slate-500 uppercase pointer-events-none">${packUnit}</span>
+        </div>
+
+        <span class="text-[11px] font-bold text-slate-400 shrink-0">+</span>
+
+        <div class="relative w-22">
+          <input type="number" step="any" min="0" placeholder="0"
+                 oninput="CartonPacking.syncRowStock('${rowId}')"
+                 class="pk-mat-loose w-full pr-9 pl-2 py-1 bg-slate-50 border border-slate-200 rounded-md text-[11px] font-black text-slate-900 outline-none tabular-nums focus:bg-white focus:border-purple-500 text-right"
                  title="Loose ${baseUnit} consumed">
-          <span class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-500 uppercase pointer-events-none">${baseUnit}</span>
+          <span class="absolute right-1.5 top-1/2 -translate-y-1/2 text-[9.5px] font-bold text-slate-500 uppercase pointer-events-none">${baseUnit}</span>
         </div>
 
         <input type="hidden" class="pk-mat-qty" value="0">
       `;
     } else {
       wrap.innerHTML = `
-        <div class="relative w-28">
+        <div class="relative w-24">
           <input type="number" step="any" min="0" placeholder="0"
                  oninput="CartonPacking.syncRowStock('${rowId}')"
-                 class="pk-mat-qty w-full pr-14 pl-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-black text-slate-900 outline-none tabular-nums focus:bg-white focus:border-purple-500 text-right"
+                 class="pk-mat-qty w-full pr-11 pl-2 py-1 bg-slate-50 border border-slate-200 rounded-md text-[11px] font-black text-slate-900 outline-none tabular-nums focus:bg-white focus:border-purple-500 text-right"
                  title="Quantity consumed (${baseUnit})">
-          <span class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-500 uppercase pointer-events-none">${baseUnit}</span>
+          <span class="absolute right-1.5 top-1/2 -translate-y-1/2 text-[9.5px] font-bold text-slate-500 uppercase pointer-events-none">${baseUnit}</span>
         </div>
       `;
     }
@@ -1683,17 +1815,17 @@ window.CartonPacking = {
     const qtyInput = row.querySelector('.pk-mat-qty');
 
     if (select?.value === 'chocolate') {
-      const curChoc = (this.chocolateStock && this.chocolateStock.stock) || 0;
-      const chocQty = Number(qtyInput?.value) || 0;
+      const curChoc = Math.max(0, (this.chocolateStock && Number(this.chocolateStock.stock)) || 0);
+      let chocQty = Math.max(0, Number(qtyInput?.value) || 0);
+      if (chocQty > curChoc) {
+        chocQty = curChoc;
+        if (qtyInput) qtyInput.value = curChoc > 0 ? curChoc : '';
+        app.showToast?.(`Only ${curChoc} Liters of Prepared Chocolate available.`, 'warning');
+      }
       if (hint) {
         if (chocQty > 0) {
-          if (chocQty > curChoc) {
-            hint.className = 'text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-0.5 block';
-            hint.innerHTML = `⚠️ Insufficient Chocolate! Only ${curChoc} Liters available (need ${chocQty} Liters)`;
-          } else {
-            hint.className = 'text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 block';
-            hint.innerHTML = `<span class="text-slate-500 font-semibold">Deducting:</span> <b class="text-amber-900">${chocQty} Liters Chocolate</b> (Stock left: ${Math.round((curChoc - chocQty) * 100) / 100} L)`;
-          }
+          hint.className = 'text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 block';
+          hint.innerHTML = `<span class="text-slate-500 font-semibold">Deducting:</span> <b class="text-amber-900">${chocQty} Liters Chocolate</b> (Stock left: ${Math.round((curChoc - chocQty) * 100) / 100} L)`;
           hint.classList.remove('hidden');
         } else {
           hint.className = 'text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 block';
@@ -1721,13 +1853,31 @@ window.CartonPacking = {
     const baseUnit = spec ? spec.contentUnit : (mat.unit || 'Units').trim();
     const packSize = Number(mat.pack_size) || 1;
 
+    const avail = Math.max(0, Number(mat.current_stock) || 0);
     let totalQty = 0;
     if (isBulk) {
       const packsInput = row.querySelector('.pk-mat-packs');
       const looseInput = row.querySelector('.pk-mat-loose');
-      const packs = Number(packsInput?.value) || 0;
-      const loose = Number(looseInput?.value) || 0;
+      let packs = Math.max(0, Number(packsInput?.value) || 0);
+      let loose = Math.max(0, Number(looseInput?.value) || 0);
       totalQty = (packs * packSize) + loose;
+
+      if (totalQty > avail) {
+        if (packs * packSize > avail) {
+          packs = Math.floor(avail / packSize);
+          loose = Math.round((avail - (packs * packSize)) * 1000) / 1000;
+          if (packsInput) packsInput.value = packs > 0 ? packs : '';
+          if (looseInput) looseInput.value = loose > 0 ? loose : '';
+        } else {
+          loose = Math.max(0, Math.round((avail - (packs * packSize)) * 1000) / 1000);
+          if (looseInput) looseInput.value = loose > 0 ? loose : '';
+        }
+        totalQty = (packs * packSize) + loose;
+        const maxTxt = (window.RawMaterials && RawMaterials.formatStockDisplay)
+          ? RawMaterials.formatStockDisplay(mat, avail)
+          : `${avail} ${baseUnit}`;
+        app.showToast?.(`Cannot exceed available stock for ${mat.name} (${maxTxt}).`, 'warning');
+      }
 
       if (qtyInput) qtyInput.value = totalQty;
 
@@ -1741,7 +1891,10 @@ window.CartonPacking = {
           } else {
             desc = `${loose} ${baseUnit}`;
           }
-          hint.innerHTML = `<span class="text-slate-500 font-semibold">Deducting:</span> <b class="text-purple-800">${desc}</b>`;
+          const stockLeftTxt = (window.RawMaterials && RawMaterials.formatStockDisplay)
+            ? RawMaterials.formatStockDisplay(mat, avail - totalQty)
+            : `${(avail - totalQty).toLocaleString()} ${baseUnit}`;
+          hint.innerHTML = `<span class="text-slate-500 font-semibold">Deducting:</span> <b class="text-purple-800">${desc}</b> <span class="text-slate-500 font-semibold">(Stock left: <b class="text-purple-900">${stockLeftTxt}</b>)</span>`;
           hint.classList.remove('hidden');
         } else {
           hint.classList.add('hidden');
@@ -1749,10 +1902,23 @@ window.CartonPacking = {
         }
       }
     } else {
-      totalQty = Number(qtyInput?.value) || 0;
+      totalQty = Math.max(0, Number(qtyInput?.value) || 0);
+      if (totalQty > avail) {
+        totalQty = avail;
+        if (qtyInput) qtyInput.value = avail > 0 ? avail : '';
+        app.showToast?.(`Cannot exceed available stock for ${mat.name} (${avail} ${mat.unit || ''}).`, 'warning');
+      }
       if (hint) {
-        hint.classList.add('hidden');
-        hint.textContent = '';
+        if (totalQty > 0) {
+          const stockLeftTxt = (window.RawMaterials && RawMaterials.formatStockDisplay)
+            ? RawMaterials.formatStockDisplay(mat, avail - totalQty)
+            : `${(avail - totalQty).toLocaleString()} ${mat.unit || ''}`;
+          hint.innerHTML = `<span class="text-slate-500 font-semibold">Deducting:</span> <b class="text-purple-800">${totalQty.toLocaleString()} ${mat.unit || ''}</b> <span class="text-slate-500 font-semibold">(Stock left: <b class="text-purple-900">${stockLeftTxt}</b>)</span>`;
+          hint.classList.remove('hidden');
+        } else {
+          hint.classList.add('hidden');
+          hint.textContent = '';
+        }
       }
     }
 
@@ -1772,20 +1938,26 @@ window.CartonPacking = {
     const selects = Array.from(list.querySelectorAll('.pk-mat-select'));
     const selectedIds = new Set(selects.map(s => String(s.value)).filter(v => v && v !== ''));
 
-    const addBtn = document.getElementById('pk-add-mat-btn');
-    if (addBtn) {
+    const addBtns = [
+      document.getElementById('pk-add-mat-btn'),
+      ...Array.from(document.querySelectorAll('.pk-add-mat-btn-extra'))
+    ].filter(Boolean);
+
+    if (addBtns.length > 0) {
       const chocolateSelected = selectedIds.has('chocolate');
       const unselectedMaterials = (this.rawMaterials || []).filter(m => !selectedIds.has(String(m.id)));
       const allSelected = chocolateSelected && unselectedMaterials.length === 0;
 
-      addBtn.disabled = allSelected;
-      if (allSelected) {
-        addBtn.classList.add('opacity-40', 'cursor-not-allowed');
-        addBtn.title = 'All available raw materials and chocolate are already added';
-      } else {
-        addBtn.classList.remove('opacity-40', 'cursor-not-allowed');
-        addBtn.title = 'Add another material or chocolate';
-      }
+      addBtns.forEach(addBtn => {
+        addBtn.disabled = allSelected;
+        if (allSelected) {
+          addBtn.classList.add('opacity-40', 'cursor-not-allowed');
+          addBtn.title = 'All available raw materials and chocolate are already added';
+        } else {
+          addBtn.classList.remove('opacity-40', 'cursor-not-allowed');
+          addBtn.title = 'Add another material or chocolate';
+        }
+      });
     }
 
     this.validateMaterialsStock();
@@ -2184,18 +2356,7 @@ window.CartonPacking = {
         `;
       }
       const mat = (this.rawMaterials || []).find(x => x.id === m.material_id);
-      const spec = (mat && window.RawMaterials && RawMaterials.getMaterialUnitSpecs) ? RawMaterials.getMaterialUnitSpecs(mat) : null;
-      const isBulk = spec ? spec.isBulk : Boolean(mat && (mat.has_bulk === 1 || mat.has_bulk === '1' || mat.has_bulk === true) && Number(mat.pack_size) > 1);
-      const cUnit = spec ? spec.contentUnit : (mat ? mat.unit : '');
-      let desc = `-${m.qty_used} ${cUnit}`;
-      if (isBulk) {
-        const packSize = spec ? spec.packSize : Number(mat.pack_size);
-        const p = Math.floor(m.qty_used / packSize);
-        const l = Math.round((m.qty_used % packSize) * 10) / 10;
-        const pUnit = spec ? (p === 1 ? spec.packageUnit : spec.packagePlural) : (mat.pack_unit || 'Pack');
-        if (p > 0 && l > 0) desc = `-${p} ${pUnit} + ${l} ${cUnit} (${m.qty_used} ${cUnit})`;
-        else if (p > 0) desc = `-${p} ${pUnit} (${m.qty_used} ${cUnit})`;
-      }
+      const desc = this.formatMaterialDeductionLabel(mat, m.qty_used);
       return `
         <div class="flex justify-between py-1 border-b border-purple-200/50 text-[11px]">
           <span class="font-bold text-slate-700">${mat ? mat.name : 'Material'}</span>
@@ -2759,10 +2920,11 @@ window.CartonPacking = {
 
   getDailyScans() {
     try {
-      const raw = localStorage.getItem('icecream_daily_temp_scans');
-      const list = raw ? JSON.parse(raw) : [];
+      const list = (window.storage && typeof window.storage.get === 'function')
+        ? window.storage.get('icecream_daily_temp_scans')
+        : JSON.parse(localStorage.getItem('icecream_daily_temp_scans') || '[]');
       // Clean up any previously stored items marked as packed
-      return list.filter(item => !item.isPacked);
+      return Array.isArray(list) ? list.filter(item => !item.isPacked) : [];
     } catch (e) {
       return [];
     }
@@ -2770,7 +2932,16 @@ window.CartonPacking = {
 
   saveDailyScans(list) {
     try {
-      localStorage.setItem('icecream_daily_temp_scans', JSON.stringify(list || []));
+      const cleanList = Array.isArray(list) ? list : [];
+      if (window.storage && typeof window.storage.set === 'function') {
+        window.storage.set('icecream_daily_temp_scans', cleanList);
+      } else {
+        const jsonStr = JSON.stringify(cleanList);
+        localStorage.setItem('icecream_daily_temp_scans', jsonStr);
+        if (window.api && window.api.setKv) {
+          window.api.setKv('icecream_daily_temp_scans', jsonStr);
+        }
+      }
     } catch (e) {}
     this.updateScanBadge();
   },
@@ -2812,11 +2983,6 @@ window.CartonPacking = {
   },
 
   onScanInputSubmit(rawCode) {
-    // STRICT GUARD: Only accept barcode scans when the Daily Production Scan Counter window is actually open!
-    // Never accept scans in background!
-    if (!this.isScanWindowOpen()) {
-      return false;
-    }
     if (!rawCode || !rawCode.trim()) return false;
     const code = rawCode.trim().toLowerCase();
 
@@ -2834,6 +3000,9 @@ window.CartonPacking = {
       return false;
     }
 
+    if (!this.isScanWindowOpen()) {
+      this.openScanCounterModal();
+    }
     this.addCartonToScans(c.id);
     return true;
   },
@@ -2881,7 +3050,8 @@ window.CartonPacking = {
 
     const newCount = (Number(list[idx].count) || 0) + delta;
     if (newCount <= 0) {
-      list.splice(idx, 1);
+      this.removeScanItem(cartonId);
+      return;
     } else {
       list[idx].count = newCount;
       list[idx].lastScanned = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -2893,9 +3063,24 @@ window.CartonPacking = {
 
   removeScanItem(cartonId) {
     const list = this.getDailyScans();
-    const updated = list.filter(x => x.cartonId !== Number(cartonId));
-    this.saveDailyScans(updated);
-    this.refreshScansUI();
+    const item = list.find(x => Number(x.cartonId) === Number(cartonId));
+    if (!item) return;
+
+    const unitLabel = item.packageType === 'shoper' ? 'shopers' : 'ctns';
+    app.showConfirm({
+      title: 'Remove Scanned Item?',
+      message: `Are you sure you want to remove <b>${item.cartonName}</b> (${item.count} ${unitLabel}) from today's scan list?`,
+      confirmText: 'Yes, Remove',
+      confirmColor: 'red',
+      onConfirm: () => {
+        const latest = this.getDailyScans();
+        const updated = latest.filter(x => Number(x.cartonId) !== Number(cartonId));
+        this.selectedScanIds = (this.selectedScanIds || []).filter(id => Number(id) !== Number(cartonId));
+        this.saveDailyScans(updated);
+        app.showToast(`Removed "${item.cartonName}" from scan list.`, 'info');
+        this.refreshScansUI();
+      }
+    });
   },
 
   clearDailyScans() {
@@ -2952,29 +3137,381 @@ window.CartonPacking = {
     }
   },
 
-  refreshScansUI() {
+  refreshScansUI(keepFocus = true) {
     this.updateScanBadge();
     const modalWrap = document.getElementById('modal-scan-content-wrap');
     if (modalWrap) {
       modalWrap.innerHTML = this.renderDailyScansView();
       if (window.lucide) lucide.createIcons({ root: modalWrap });
-      const inp = modalWrap.querySelector('#daily-scan-input');
-      if (inp) inp.focus();
+      if (keepFocus) {
+        const inp = modalWrap.querySelector('#daily-scan-input');
+        if (inp) inp.focus();
+      }
       return;
     }
 
     if (this.activeTab === 'scans') {
       this.updateContentArea();
-      const inp = document.getElementById('daily-scan-input');
-      if (inp) inp.focus();
+      if (keepFocus) {
+        const inp = document.getElementById('daily-scan-input');
+        if (inp) inp.focus();
+      }
     }
+  },
+
+  getValidSelectedScanIds() {
+    const list = this.getDailyScans();
+    const validIds = new Set(list.map(i => Number(i.cartonId)));
+    this.selectedScanIds = (this.selectedScanIds || []).map(Number).filter(id => validIds.has(id));
+    return this.selectedScanIds;
+  },
+
+  toggleScanSelection(cartonId, isChecked) {
+    const id = Number(cartonId);
+    const set = new Set(this.getValidSelectedScanIds());
+    if (isChecked) set.add(id);
+    else set.delete(id);
+    this.selectedScanIds = Array.from(set);
+    this.refreshScansUI(false);
+  },
+
+  toggleSelectAllScans(isChecked) {
+    const list = this.getDailyScans();
+    this.selectedScanIds = isChecked ? list.map(i => Number(i.cartonId)) : [];
+    this.refreshScansUI(false);
+  },
+
+  openBatchPackModal(selectAllIfEmpty = false) {
+    const list = this.getDailyScans();
+    if (list.length === 0) {
+      app.showToast('No scanned items to pack.', 'info');
+      return;
+    }
+
+    let selectedIds = this.getValidSelectedScanIds();
+    if (selectedIds.length === 0 && selectAllIfEmpty) {
+      selectedIds = list.map(i => Number(i.cartonId));
+      this.selectedScanIds = selectedIds;
+    }
+
+    const selectedItems = list.filter(i => selectedIds.includes(Number(i.cartonId)));
+    if (selectedItems.length === 0) {
+      app.showToast('Please select at least one item from the list.', 'info');
+      return;
+    }
+
+    const modalEl = document.getElementById('pck-modal-container');
+    if (!modalEl) return;
+
+    const totalUnits = selectedItems.reduce((s, i) => s + (Number(i.count) || 0), 0);
+    const totalPieces = selectedItems.reduce((s, i) => s + ((Number(i.count) || 0) * (Number(i.piecesPerCarton) || 0)), 0);
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    modalEl.innerHTML = `
+      <div id="batch-pack-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[1250] p-4" onclick="if(event.target===this) CartonPacking.openScanCounterModal()">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[92vh]" onclick="event.stopPropagation()">
+          <!-- Modal Header -->
+          <div class="px-6 py-4 bg-gradient-to-r from-purple-950 via-indigo-950 to-slate-900 text-white border-b border-purple-800/40 flex justify-between items-center shrink-0">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl bg-purple-500/20 text-purple-300 border border-purple-400/30 flex items-center justify-center shrink-0 shadow-2xs">
+                <i data-lucide="layers" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <h3 class="text-base font-black text-white tracking-tight">Batch Pack &amp; Deduct Raw Materials</h3>
+                <p class="text-[11px] font-medium text-slate-300">
+                  Pack <b class="text-white">${selectedItems.length}</b> selected products together and deduct their combined raw materials in one go.
+                </p>
+              </div>
+            </div>
+            <button type="button" onclick="CartonPacking.closeModal()" class="modal-close-btn" title="Close">
+              <i data-lucide="x" class="w-4 h-4 stroke-[2.5]"></i>
+            </button>
+          </div>
+
+          <form id="batch-pack-form" onsubmit="CartonPacking.confirmBatchPack(event)" class="flex-1 overflow-y-auto custom-scrollbar p-5 space-y-4">
+            <input type="hidden" id="pk-cartons-qty" value="${totalUnits}">
+
+            <!-- 1. Selected Products Table -->
+            <div class="bg-slate-50 rounded-xl border border-slate-200 overflow-hidden">
+              <div class="px-3.5 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between">
+                <span class="text-[11px] font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                  <i data-lucide="package-check" class="w-3.5 h-3.5 text-purple-600"></i>
+                  Selected Finished Products (${selectedItems.length})
+                </span>
+                <span class="text-xs font-black text-purple-800" id="bpk-summary-pill">
+                  Total: ${totalUnits} Units • ${totalPieces.toLocaleString()} pcs
+                </span>
+              </div>
+              <div class="max-h-52 overflow-y-auto custom-scrollbar">
+                <table class="w-full text-left text-xs border-collapse">
+                  <thead class="bg-white text-[10px] font-black uppercase text-slate-500 border-b border-slate-200 sticky top-0">
+                    <tr>
+                      <th class="py-1.5 px-3">#</th>
+                      <th class="py-1.5 px-3">Product / Flavor</th>
+                      <th class="py-1.5 px-2.5 text-center">Pack Size</th>
+                      <th class="py-1.5 px-2.5 text-center w-32">Qty to Pack</th>
+                      <th class="py-1.5 px-3 text-right">Total Pieces</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-200/70 bg-white">
+                    ${selectedItems.map((it, idx) => {
+                      const isShoper = it.packageType === 'shoper';
+                      const pcsPer = Number(it.piecesPerCarton) || 20;
+                      const cnt = Number(it.count) || 0;
+                      return `
+                        <tr class="hover:bg-purple-50/30">
+                          <td class="py-1.5 px-3 text-slate-500 font-bold">${idx + 1}</td>
+                          <td class="py-1.5 px-3">
+                            <div class="flex items-center gap-1.5">
+                              <span class="font-black text-slate-900">${it.cartonName}</span>
+                              <span class="px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${isShoper ? 'bg-sky-50 text-sky-800 border border-sky-200' : 'bg-purple-50 text-purple-800 border border-purple-200'}">
+                                ${isShoper ? 'Shoper' : 'Carton'}
+                              </span>
+                            </div>
+                          </td>
+                          <td class="py-1.5 px-2.5 text-center text-slate-600 font-semibold">${pcsPer} pcs/${isShoper ? 'shoper' : 'ctn'}</td>
+                          <td class="py-1.5 px-2.5 text-center">
+                            <input type="number" min="1" step="1" value="${cnt}"
+                                   data-carton-id="${it.cartonId}"
+                                   data-pcs-per="${pcsPer}"
+                                   data-name="${(it.cartonName || '').replace(/"/g, '&quot;')}"
+                                   oninput="CartonPacking.updateBatchPackTotals()"
+                                   class="bpk-item-qty w-24 px-2 py-1 bg-purple-50/60 border border-purple-300 rounded-lg text-xs font-black text-purple-950 text-center outline-none focus:bg-white focus:border-purple-600 tabular-nums">
+                          </td>
+                          <td class="py-1.5 px-3 text-right font-bold text-purple-700 tabular-nums bpk-item-pcs">
+                            ${(cnt * pcsPer).toLocaleString()} pcs
+                          </td>
+                        </tr>
+                      `;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 2. Shared Raw Materials Consumed -->
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-1.5">
+              <div class="flex items-center justify-between pb-1.5 border-b border-slate-200/80 flex-wrap gap-2">
+                <div>
+                  <h4 class="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
+                    <i data-lucide="boxes" class="w-3.5 h-3.5 text-purple-600"></i>
+                    Combined Raw Materials Consumed (One-Time Deduction)
+                  </h4>
+                  <p class="text-[10.5px] text-slate-500 font-medium">
+                    Enter total Milk, Sugar, Chocolate, etc. used across all selected cartons/shopers above.
+                  </p>
+                </div>
+                <button type="button" id="pk-add-mat-btn" onclick="CartonPacking.addMaterialDeductionRow()"
+                        class="px-2.5 py-1 bg-purple-100 hover:bg-purple-200 text-purple-900 font-black text-[11px] rounded-lg border border-purple-300 transition-all flex items-center gap-1 cursor-pointer active:scale-95">
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Material
+                </button>
+              </div>
+              <div id="pk-materials-list" class="space-y-1">
+                <!-- Injected via addMaterialDeductionRow() -->
+              </div>
+            </div>
+
+            <!-- 3. Date & Notes -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-black uppercase text-slate-600 tracking-wider mb-1">Packing Date *</label>
+                <input type="date" id="bpk-date" value="${todayStr}" required
+                       class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-purple-500">
+              </div>
+              <div>
+                <label class="block text-[11px] font-black uppercase text-slate-600 tracking-wider mb-1">Batch Notes (Optional)</label>
+                <input type="text" id="bpk-notes" placeholder="e.g. Daily combined production batch..."
+                       class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-purple-500">
+              </div>
+            </div>
+
+            <!-- Footer Buttons -->
+            <div class="pt-3 border-t border-slate-200 flex items-center justify-between gap-2 flex-wrap">
+              <button type="button" onclick="CartonPacking.openScanCounterModal()"
+                      class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer">
+                <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Back to Scan List
+              </button>
+              <button type="submit" id="pk-submit-btn"
+                      class="px-5 py-2.5 bg-purple-600 hover:bg-purple-500 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95">
+                <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                <span>Complete Batch Pack &amp; Deduct Materials</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    if (window.lucide) lucide.createIcons({ root: modalEl });
+    this.addMaterialDeductionRow();
+  },
+
+  updateBatchPackTotals() {
+    const qtyInputs = Array.from(document.querySelectorAll('.bpk-item-qty'));
+    let totalUnits = 0;
+    let totalPieces = 0;
+    qtyInputs.forEach(inp => {
+      const qty = Math.max(0, Number(inp.value) || 0);
+      const pcsPer = Number(inp.dataset.pcsPer) || 20;
+      const linePcs = qty * pcsPer;
+      totalUnits += qty;
+      totalPieces += linePcs;
+      const row = inp.closest('tr');
+      const pcsCell = row ? row.querySelector('.bpk-item-pcs') : null;
+      if (pcsCell) pcsCell.textContent = `${linePcs.toLocaleString()} pcs`;
+    });
+    const hiddenTotal = document.getElementById('pk-cartons-qty');
+    if (hiddenTotal) hiddenTotal.value = totalUnits;
+    const pill = document.getElementById('bpk-summary-pill');
+    if (pill) pill.textContent = `Total: ${totalUnits} Units • ${totalPieces.toLocaleString()} pcs`;
+    this.validateMaterialsStock();
+  },
+
+  formatMaterialDeductionLabel(mat, qtyUsed) {
+    const qty = Math.round((Number(qtyUsed) || 0) * 10) / 10;
+    const spec = (mat && window.RawMaterials && RawMaterials.getMaterialUnitSpecs) ? RawMaterials.getMaterialUnitSpecs(mat) : null;
+    const isBulk = spec ? spec.isBulk : Boolean(mat && (mat.has_bulk === 1 || mat.has_bulk === '1' || mat.has_bulk === true) && Number(mat.pack_size) > 1);
+    const cUnit = spec ? spec.contentUnit : (mat ? (mat.pack_unit || mat.unit || '') : '');
+    if (isBulk) {
+      const packSize = spec ? spec.packSize : Number(mat.pack_size);
+      const p = Math.floor(qty / packSize);
+      const l = Math.round((qty % packSize) * 10) / 10;
+      const pUnit = spec ? (p === 1 ? spec.packageUnit : spec.packagePlural) : (mat.pack_unit || 'Pack');
+      if (p > 0 && l > 0) return `-${p} ${pUnit} ${l} ${cUnit} (${qty} ${cUnit})`;
+      if (p > 0) return `-${p} ${pUnit} (${qty} ${cUnit})`;
+    }
+    return `-${qty} ${cUnit}`.trim();
+  },
+
+  confirmBatchPack(e) {
+    if (e) e.preventDefault();
+
+    const itemInputs = Array.from(document.querySelectorAll('.bpk-item-qty'));
+    const items = itemInputs
+      .map(inp => ({
+        carton_id: Number(inp.dataset.cartonId),
+        carton_name: inp.dataset.name || 'Product',
+        cartons_packed: Number(inp.value) || 0,
+        pieces_per_carton: Number(inp.dataset.pcsPer) || 20
+      }))
+      .filter(it => it.carton_id > 0 && it.cartons_packed > 0);
+
+    if (items.length === 0) {
+      app.showAlert({ title: 'Invalid Quantities', message: 'Please enter at least 1 unit to pack.' });
+      return;
+    }
+
+    const materials = [];
+    const listEl = document.getElementById('pk-materials-list');
+    if (listEl) {
+      const matRows = listEl.querySelectorAll('div[id^="pk-mat-row-"]');
+      matRows.forEach(row => {
+        const val = row.querySelector('.pk-mat-select')?.value;
+        if (!val) return;
+        let qtyUsed = 0;
+        if (val === 'chocolate') {
+          qtyUsed = Number(row.querySelector('.pk-mat-qty')?.value) || 0;
+          if (qtyUsed > 0) materials.push({ material_id: 'chocolate', is_chocolate: true, qty_used: qtyUsed });
+          return;
+        }
+        const matId = Number(val);
+        const mat = (this.rawMaterials || []).find(m => m.id === matId);
+        if (!mat) return;
+        const spec = (window.RawMaterials && RawMaterials.getMaterialUnitSpecs) ? RawMaterials.getMaterialUnitSpecs(mat) : null;
+        const isBulk = spec ? spec.isBulk : Boolean(mat.has_bulk && Number(mat.pack_size) > 1);
+        if (isBulk) {
+          const packSize = spec ? spec.packSize : Number(mat.pack_size);
+          const packs = Number(row.querySelector('.pk-mat-packs')?.value) || 0;
+          const loose = Number(row.querySelector('.pk-mat-loose')?.value) || 0;
+          qtyUsed = (packs * packSize) + loose;
+        } else {
+          qtyUsed = Number(row.querySelector('.pk-mat-qty')?.value) || 0;
+        }
+        if (qtyUsed > 0) {
+          materials.push({ material_id: matId, qty_used: Math.round(qtyUsed * 1000) / 1000 });
+        }
+      });
+    }
+
+    const dateVal = document.getElementById('bpk-date')?.value || new Date().toISOString().slice(0, 10);
+    const notesVal = document.getElementById('bpk-notes')?.value?.trim() || '';
+
+    const itemsListHtml = items.map(it => `
+      <div class="flex justify-between py-0.5 text-[11px]">
+        <span class="font-bold text-slate-800">${it.carton_name}</span>
+        <span class="font-mono font-black text-purple-800">+${it.cartons_packed} (${(it.cartons_packed * it.pieces_per_carton).toLocaleString()} pcs)</span>
+      </div>
+    `).join('');
+
+    const materialsListHtml = materials.map(m => {
+      if (m.is_chocolate) {
+        return `<div class="flex justify-between py-0.5 text-[11px]"><span class="font-bold text-amber-900">🍫 Prepared Chocolate:</span><span class="font-mono font-black text-rose-600">-${m.qty_used} Liters</span></div>`;
+      }
+      const mat = (this.rawMaterials || []).find(x => x.id === m.material_id);
+      const desc = this.formatMaterialDeductionLabel(mat, m.qty_used);
+      return `<div class="flex justify-between py-0.5 text-[11px]"><span class="font-bold text-slate-700">${mat ? mat.name : 'Material'}:</span><span class="font-mono font-black text-rose-600">${desc}</span></div>`;
+    }).join('');
+
+    app.showConfirm({
+      title: 'Confirm Batch Pack & Deduction',
+      message: `
+        <div class="space-y-3 text-left mt-2 text-xs">
+          <div class="p-3 bg-purple-50/70 rounded-xl border border-purple-200 space-y-1">
+            <div class="text-[10px] font-black uppercase text-purple-900 mb-1 tracking-wider">Products To Pack (${items.length}):</div>
+            ${itemsListHtml}
+          </div>
+          <div class="p-3 bg-rose-50/50 rounded-xl border border-rose-200 space-y-1">
+            <div class="text-[10px] font-black uppercase text-rose-900 mb-1 tracking-wider">Raw Materials To Deduct (${materials.length}):</div>
+            ${materials.length > 0 ? materialsListHtml : '<div class="text-[11px] text-slate-500 italic">No raw materials specified</div>'}
+          </div>
+        </div>
+      `,
+      confirmText: 'Confirm & Pack All',
+      confirmColor: 'blue',
+      onConfirm: async () => {
+        app.showLoading?.();
+        try {
+          const res = await window.api.runBatchCartonPacking({
+            items,
+            materials,
+            date: dateVal,
+            notes: notesVal
+          });
+          if (res && res.success) {
+            items.forEach(it => this.markScanAsPacked(it.carton_id, it.cartons_packed));
+            this.selectedScanIds = [];
+            this.closeModal();
+            app.showToast(`Batch packed ${res.totalItemsPacked} products (+${res.totalUnitsPacked} units) & deducted raw materials!`, 'success');
+            await this.loadData();
+            if (window.RawMaterials && RawMaterials.container) {
+              RawMaterials.loadData();
+            }
+            if (this.getDailyScans().length > 0) {
+              this.openScanCounterModal();
+            }
+          } else {
+            app.showAlert({ title: 'Batch Packing Error', message: res?.error || 'Failed to complete batch packing.' });
+          }
+        } finally {
+          app.hideLoading?.();
+        }
+      }
+    });
   },
 
   renderDailyScansView() {
     const list = this.getDailyScans();
+    const isPackingTerminal = Boolean(window.app && window.app.lanConfig && window.app.lanConfig.role === 'packing');
     const totalUnits = list.reduce((sum, item) => sum + (Number(item.count) || 0), 0);
     const totalPcs = list.reduce((sum, item) => sum + ((Number(item.count) || 0) * (Number(item.piecesPerCarton) || 0)), 0);
     const totalValue = list.reduce((sum, item) => sum + ((Number(item.count) || 0) * (Number(item.cartonSalePrice) || 0)), 0);
+
+    const selectedIds = this.getValidSelectedScanIds();
+    const selectedSet = new Set(selectedIds);
+    const selectedItems = list.filter(i => selectedSet.has(Number(i.cartonId)));
+    const allSelected = list.length > 0 && selectedItems.length === list.length;
+    const selectedUnits = selectedItems.reduce((s, i) => s + (Number(i.count) || 0), 0);
+    const selectedPcs = selectedItems.reduce((s, i) => s + ((Number(i.count) || 0) * (Number(i.piecesPerCarton) || 0)), 0);
 
     return `
       <div class="flex flex-col h-full overflow-hidden">
@@ -3018,7 +3555,7 @@ window.CartonPacking = {
         </div>
 
         <!-- KPI Mini Cards -->
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-2 px-4 bg-indigo-50/40 border-b border-indigo-100/60 shrink-0">
+        <div class="grid grid-cols-2 ${isPackingTerminal ? 'sm:grid-cols-3' : 'sm:grid-cols-4'} gap-2.5 p-2 px-4 bg-indigo-50/40 border-b border-indigo-100/60 shrink-0">
           <div class="bg-white p-2 px-3 rounded-xl border border-indigo-100 shadow-2xs">
             <p class="text-[9.5px] font-black uppercase text-indigo-900 tracking-wider">Total Scanned</p>
             <h4 class="text-base font-black text-indigo-700 tabular-nums mt-0.5">${totalUnits.toLocaleString()} <span class="text-[11px] font-black text-indigo-900 bg-indigo-100 px-1.5 py-0.5 rounded">Units</span></h4>
@@ -3027,10 +3564,12 @@ window.CartonPacking = {
             <p class="text-[9.5px] font-black uppercase text-purple-900 tracking-wider">Produced Pieces</p>
             <h4 class="text-base font-black text-purple-700 tabular-nums mt-0.5">${totalPcs.toLocaleString()} <span class="text-[11px] font-black text-purple-900 bg-purple-100 px-1.5 py-0.5 rounded">pcs</span></h4>
           </div>
-          <div class="bg-white p-2 px-3 rounded-xl border border-indigo-100 shadow-2xs">
-            <p class="text-[9.5px] font-black uppercase text-emerald-900 tracking-wider">Est. Sale Value</p>
-            <h4 class="text-base font-black text-emerald-700 tabular-nums mt-0.5">Rs. ${Math.round(totalValue).toLocaleString()}</h4>
-          </div>
+          ${!isPackingTerminal ? `
+            <div class="bg-white p-2 px-3 rounded-xl border border-indigo-100 shadow-2xs">
+              <p class="text-[9.5px] font-black uppercase text-emerald-900 tracking-wider">Est. Sale Value</p>
+              <h4 class="text-base font-black text-emerald-700 tabular-nums mt-0.5">Rs. ${Math.round(totalValue).toLocaleString()}</h4>
+            </div>
+          ` : ''}
           <div class="bg-white p-2 px-3 rounded-xl border border-indigo-100 shadow-2xs">
             <p class="text-[9.5px] font-black uppercase text-slate-600 tracking-wider">Queue Status</p>
             <h4 class="text-xs font-black text-amber-700 tabular-nums mt-1">
@@ -3055,12 +3594,18 @@ window.CartonPacking = {
             <table class="w-full text-left text-xs border-collapse">
               <thead class="bg-slate-100 text-[10px] font-black uppercase tracking-wider text-slate-600 border-b border-slate-200 sticky top-0 z-10 select-none">
                 <tr>
+                  <th class="py-2 px-2.5 text-center w-10 border-r border-slate-200">
+                    <input type="checkbox" ${allSelected ? 'checked' : ''}
+                           onchange="CartonPacking.toggleSelectAllScans(this.checked)"
+                           class="w-4 h-4 rounded accent-indigo-600 cursor-pointer align-middle"
+                           title="Select / Deselect All">
+                  </th>
                   <th class="py-2 px-2.5 text-center w-10 border-r border-slate-200">#</th>
                   <th class="py-2 px-3 border-r border-slate-200">Product / Flavor</th>
                   <th class="py-2 px-2.5 text-center border-r border-slate-200">Pack Size</th>
                   <th class="py-2 px-2.5 text-center border-r border-slate-200">Scanned Qty</th>
                   <th class="py-2 px-2.5 text-center border-r border-slate-200">Total Pieces</th>
-                  <th class="py-2 px-2.5 text-right border-r border-slate-200">Est. Value</th>
+                  ${!isPackingTerminal ? '<th class="py-2 px-2.5 text-right border-r border-slate-200">Est. Value</th>' : ''}
                   <th class="py-2 px-2.5 text-center border-r border-slate-200">Last Scan</th>
                   <th class="py-2 px-2.5 text-center border-r border-slate-200">Status</th>
                   <th class="py-2 px-2.5 text-center">Actions</th>
@@ -3072,9 +3617,16 @@ window.CartonPacking = {
                   const unitLabel = isShoper ? 'shoper' : 'ctn';
                   const totalPcsLine = (Number(item.count) || 0) * (Number(item.piecesPerCarton) || 0);
                   const totalValLine = (Number(item.count) || 0) * (Number(item.cartonSalePrice) || 0);
+                  const isSelected = selectedSet.has(Number(item.cartonId));
 
                   return `
-                    <tr class="hover:bg-indigo-50/30 transition-colors border-b border-slate-100">
+                    <tr class="${isSelected ? 'bg-indigo-50/70' : 'hover:bg-indigo-50/30'} transition-colors border-b border-slate-100">
+                      <td class="py-1.5 px-2.5 text-center border-r border-slate-200">
+                        <input type="checkbox" ${isSelected ? 'checked' : ''}
+                               onchange="CartonPacking.toggleScanSelection(${item.cartonId}, this.checked)"
+                               class="w-4 h-4 rounded accent-indigo-600 cursor-pointer align-middle"
+                               title="Select ${item.cartonName} for combined raw material deduction">
+                      </td>
                       <td class="py-1.5 px-2.5 text-center text-slate-600 font-bold border-r border-slate-200">${idx + 1}</td>
                       <td class="py-1.5 px-3 border-r border-slate-200">
                         <div class="flex items-center gap-1.5">
@@ -3104,9 +3656,11 @@ window.CartonPacking = {
                       <td class="py-1.5 px-2.5 text-center font-bold text-purple-700 text-xs tabular-nums border-r border-slate-200">
                         ${totalPcsLine.toLocaleString()} pcs
                       </td>
-                      <td class="py-1.5 px-2.5 text-right font-black text-slate-900 text-xs tabular-nums border-r border-slate-200">
-                        Rs. ${Math.round(totalValLine).toLocaleString()}
-                      </td>
+                      ${!isPackingTerminal ? `
+                        <td class="py-1.5 px-2.5 text-right font-black text-slate-900 text-xs tabular-nums border-r border-slate-200">
+                          Rs. ${Math.round(totalValLine).toLocaleString()}
+                        </td>
+                      ` : ''}
                       <td class="py-1.5 px-2.5 text-center text-[10.5px] text-slate-700 font-semibold font-mono border-r border-slate-200">
                         ${item.lastScanned || '—'}
                       </td>
@@ -3136,7 +3690,7 @@ window.CartonPacking = {
               </tbody>
               <tfoot class="sticky bottom-0 bg-slate-100 font-black text-slate-900 border-t-2 border-slate-300 shadow-sm text-xs">
                 <tr>
-                  <td colspan="3" class="py-2 px-3 text-right uppercase tracking-wider text-[10.5px] border-r border-slate-200">
+                  <td colspan="4" class="py-2 px-3 text-right uppercase tracking-wider text-[10.5px] border-r border-slate-200">
                     TOTAL (${list.length} Items):
                   </td>
                   <td class="py-2 px-2.5 text-center text-xs font-black text-indigo-700 tabular-nums border-r border-slate-200">
@@ -3145,15 +3699,57 @@ window.CartonPacking = {
                   <td class="py-2 px-2.5 text-center text-xs font-black text-purple-700 tabular-nums border-r border-slate-200">
                     ${totalPcs.toLocaleString()} pcs
                   </td>
-                  <td class="py-2 px-2.5 text-right text-xs font-black text-slate-900 tabular-nums border-r border-slate-200">
-                    Rs. ${Math.round(totalValue).toLocaleString()}
-                  </td>
+                  ${!isPackingTerminal ? `
+                    <td class="py-2 px-2.5 text-right text-xs font-black text-slate-900 tabular-nums border-r border-slate-200">
+                      Rs. ${Math.round(totalValue).toLocaleString()}
+                    </td>
+                  ` : ''}
                   <td colspan="3" class="py-2 px-2.5"></td>
                 </tr>
               </tfoot>
             </table>
           `}
         </div>
+
+        ${list.length > 0 ? `
+          <!-- Batch Action Footer Bar -->
+          <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div class="flex items-center gap-2.5 text-xs">
+              ${selectedItems.length > 0 ? `
+                <span class="px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-900 font-black border border-indigo-200">
+                  ${selectedItems.length} Selected
+                </span>
+                <span class="font-bold text-slate-700">
+                  ${selectedUnits} Units (${selectedPcs.toLocaleString()} pcs) ready to pack &amp; deduct raw materials together
+                </span>
+              ` : `
+                <span class="text-slate-500 font-semibold flex items-center gap-1.5">
+                  <i data-lucide="check-square" class="w-4 h-4 text-indigo-500"></i>
+                  Tick checkboxes above to select multiple cartons/shopers and deduct their combined raw materials in one go.
+                </span>
+              `}
+            </div>
+            <div class="flex items-center gap-2">
+              ${selectedItems.length === 0 ? `
+                <button type="button" onclick="CartonPacking.openBatchPackModal(true)"
+                        class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95">
+                  <i data-lucide="layers" class="w-4 h-4"></i>
+                  <span>Pack All (${list.length}) &amp; Deduct Raw Materials</span>
+                </button>
+              ` : `
+                <button type="button" onclick="CartonPacking.toggleSelectAllScans(false)"
+                        class="px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-xs rounded-xl transition-all cursor-pointer">
+                  Clear Selection
+                </button>
+                <button type="button" onclick="CartonPacking.openBatchPackModal(false)"
+                        class="px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95">
+                  <i data-lucide="layers" class="w-4 h-4"></i>
+                  <span>Pack Selected (${selectedItems.length}) &amp; Deduct Raw Materials</span>
+                </button>
+              `}
+            </div>
+          </div>
+        ` : ''}
       </div>
     `;
   },
@@ -3173,8 +3769,8 @@ window.CartonPacking = {
     }
 
     modalEl.innerHTML = `
-      <div id="daily-scan-counter-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[1200] p-4" onclick="if(event.target===this) CartonPacking.closeModal()">
-        <div class="bg-white rounded-2xl shadow-2xl max-w-5xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[88vh]" onclick="CartonPacking.onScanModalClick(event)">
+      <div id="daily-scan-counter-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[1200] p-3 sm:p-4" onclick="if(event.target===this) CartonPacking.closeModal()">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-[95vw] xl:max-w-7xl w-full overflow-hidden border border-slate-200 flex flex-col h-[90vh] max-h-[92vh]" onclick="CartonPacking.onScanModalClick(event)">
           <!-- Modal Header -->
           <div class="px-6 py-4 bg-gradient-to-r from-indigo-950 via-slate-900 to-slate-900 text-white border-b border-indigo-800/40 flex justify-between items-center shrink-0">
             <div class="flex items-center gap-3">
@@ -3225,6 +3821,7 @@ window.CartonPacking = {
     const phone = settings.phone || '0315-6795995';
     const address = settings.address || 'Hasan Abdal';
 
+    const isPackingTerminal = Boolean(window.app && window.app.lanConfig && window.app.lanConfig.role === 'packing');
     let totalUnits = 0;
     let totalPcs = 0;
     let totalValue = 0;
@@ -3248,7 +3845,7 @@ window.CartonPacking = {
           <td style="padding: 5px 4px; text-align: center;">${item.piecesPerCarton} pcs</td>
           <td style="padding: 5px 4px; text-align: center; font-weight: bold; font-size: 11px;">${ctns}</td>
           <td style="padding: 5px 4px; text-align: center;">${pcs.toLocaleString()}</td>
-          <td style="padding: 5px 4px; text-align: right; font-weight: bold;">Rs. ${Math.round(val).toLocaleString()}</td>
+          ${!isPackingTerminal ? `<td style="padding: 5px 4px; text-align: right; font-weight: bold;">Rs. ${Math.round(val).toLocaleString()}</td>` : ''}
           <td style="padding: 5px 4px; text-align: center;">${item.isPacked ? '✓ Packed' : 'Pending'}</td>
         </tr>
       `;
@@ -3278,7 +3875,7 @@ window.CartonPacking = {
               <th style="padding: 4px; text-align: center;">Spec</th>
               <th style="padding: 4px; text-align: center;">Scanned Qty</th>
               <th style="padding: 4px; text-align: center;">Total Pcs</th>
-              <th style="padding: 4px; text-align: right;">Est. Value</th>
+              ${!isPackingTerminal ? '<th style="padding: 4px; text-align: right;">Est. Value</th>' : ''}
               <th style="padding: 4px; text-align: center;">Status</th>
             </tr>
           </thead>
@@ -3290,7 +3887,7 @@ window.CartonPacking = {
               <td colspan="4" style="padding: 5px 4px; text-align: right;">TOTAL (${list.length} Products):</td>
               <td style="padding: 5px 4px; text-align: center; font-size: 11px;">${totalUnits}</td>
               <td style="padding: 5px 4px; text-align: center;">${totalPcs.toLocaleString()}</td>
-              <td style="padding: 5px 4px; text-align: right;">Rs. ${Math.round(totalValue).toLocaleString()}</td>
+              ${!isPackingTerminal ? `<td style="padding: 5px 4px; text-align: right;">Rs. ${Math.round(totalValue).toLocaleString()}</td>` : ''}
               <td></td>
             </tr>
           </tfoot>
@@ -3325,9 +3922,15 @@ if (!window._cartonPackingScanListenerAttached) {
       return;
     }
 
-    // STRICT CHECK: Only accept barcode scanner input when the Daily Production Scan Counter window is actually OPEN!
-    // Never accept scans in background!
-    if (!window.CartonPacking || typeof window.CartonPacking.isScanWindowOpen !== 'function' || !window.CartonPacking.isScanWindowOpen()) {
+    if (!window.CartonPacking) {
+      _scanBuffer = '';
+      return;
+    }
+
+    // Do not hijack scans if another modal (e.g. Edit Carton, Batch Pack) is open
+    const modalEl = document.getElementById('pck-modal-container');
+    const isScanOpen = typeof window.CartonPacking.isScanWindowOpen === 'function' && window.CartonPacking.isScanWindowOpen();
+    if (modalEl && modalEl.innerHTML.trim() !== '' && !isScanOpen) {
       _scanBuffer = '';
       return;
     }

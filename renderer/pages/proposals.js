@@ -25,34 +25,32 @@ var Proposals = window.Proposals = {
     container.innerHTML = `
       <div class="h-full flex flex-col gap-3.5 w-full overflow-y-auto custom-scrollbar">
         
-        <!-- Header -->
-        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shrink-0">
-          <div class="flex items-center gap-3">
-            <div class="w-11 h-11 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-600 flex items-center justify-center shrink-0 shadow-2xs">
-              <i data-lucide="history" class="w-6 h-6"></i>
+        <!-- Header Banner -->
+        <div class="bg-gradient-to-r from-amber-950 via-slate-900 to-slate-900 text-white p-4 px-5 rounded-2xl shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border border-amber-800/40 shrink-0 no-print">
+          <div>
+            <div class="flex items-center gap-2 mb-1">
+              <span class="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono text-[11px] font-black border border-amber-500/30">SALES</span>
+              <h2 class="text-2xl font-black tracking-tight text-white">Sales History</h2>
             </div>
-            <div>
-              <h2 class="text-xl md:text-2xl font-black text-slate-900 tracking-tight">Sales History</h2>
-              <p class="text-xs text-slate-500 font-medium">All vehicle dispatch orders, delivered cartons, cash collected, and generated A5 bills.</p>
-            </div>
+            <p class="text-xs text-slate-300 font-medium">All vehicle dispatch orders, delivered cartons, cash collected, and generated A5 bills.</p>
           </div>
 
           <div class="flex items-center gap-2 flex-wrap">
             <button type="button" onclick="Proposals.printReport()"
-                    class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs rounded-xl border border-slate-700 shadow-sm transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+                    class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 shadow-xs transition-all flex items-center gap-2 cursor-pointer active:scale-95"
                     title="Print Sales Report (A5)">
-              <i data-lucide="printer" class="w-4 h-4 text-amber-400"></i> Print Sales Report
+              <i data-lucide="printer" class="w-4 h-4 text-slate-600"></i> Print Sales Report
             </button>
             <button type="button" onclick="app.navigate('return-sales')"
-                    class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-sm hover:shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95" title="View customer sales returns & returned items">
-              <i data-lucide="rotate-ccw" class="w-4 h-4 text-amber-400"></i> Return Sales
+                    class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 shadow-xs transition-all flex items-center gap-2 cursor-pointer active:scale-95" title="View customer sales returns & returned items">
+              <i data-lucide="rotate-ccw" class="w-4 h-4 text-amber-600"></i> Return Sales
             </button>
             <button type="button" onclick="app.navigate('item-sales')"
-                    class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-sm hover:shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95" title="View item-wise carton sales breakdown">
-              <i data-lucide="package" class="w-4 h-4 text-amber-400"></i> Item Sales
+                    class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 shadow-xs transition-all flex items-center gap-2 cursor-pointer active:scale-95" title="View item-wise carton sales breakdown">
+              <i data-lucide="package" class="w-4 h-4 text-blue-600"></i> Item Sales
             </button>
             <button type="button" onclick="app.navigate('shop-sales')"
-                    class="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95">
+                    class="px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95">
               <i data-lucide="plus" class="w-4 h-4"></i> New Sale
             </button>
           </div>
@@ -186,64 +184,64 @@ var Proposals = window.Proposals = {
         <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex-1 flex flex-col min-h-0">
           <div class="overflow-x-auto flex-1">
             <table class="w-full text-left text-xs border-collapse border border-slate-200">
-              <thead id="prop-table-head" class="bg-slate-100/90 text-[10px] font-black uppercase text-slate-500 border-b border-slate-200 sticky top-0 z-10">
-                <tr>
-                  <th class="py-2 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
-                  <th onclick="Proposals.toggleSort('date')" class="py-2 px-3 border-r border-slate-200 whitespace-nowrap cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+              <thead id="prop-table-head" class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+                <tr class="bg-amber-100 border-b-2 border-amber-300">
+                  <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+                  <th onclick="Proposals.toggleSort('date')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 whitespace-nowrap cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-between gap-1">
                       <span>Date</span>
                       ${this.getSortIcon('date')}
                     </div>
                   </th>
-                  <th onclick="Proposals.toggleSort('invoice')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="Proposals.toggleSort('invoice')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-between gap-1">
                       <span>Invoice #</span>
                       ${this.getSortIcon('invoice')}
                     </div>
                   </th>
-                  <th onclick="Proposals.toggleSort('car_driver')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="Proposals.toggleSort('car_driver')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-between gap-1">
                       <span>Car / Driver</span>
                       ${this.getSortIcon('car_driver')}
                     </div>
                   </th>
-                  <th onclick="Proposals.toggleSort('shop')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="Proposals.toggleSort('shop')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-between gap-1">
                       <span>Salesman</span>
                       ${this.getSortIcon('shop')}
                     </div>
                   </th>
-                  <th onclick="Proposals.toggleSort('cartons')" class="py-2 px-2 text-center border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="Proposals.toggleSort('cartons')" class="bg-amber-100 py-2.5 px-2 text-center border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-center gap-1">
                       <span>Cartons</span>
                       ${this.getSortIcon('cartons')}
                     </div>
                   </th>
-                  <th onclick="Proposals.toggleSort('total')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="Proposals.toggleSort('total')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-end gap-1">
                       <span>Total</span>
                       ${this.getSortIcon('total')}
                     </div>
                   </th>
-                  <th onclick="Proposals.toggleSort('received')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="Proposals.toggleSort('received')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-end gap-1">
                       <span>Received</span>
                       ${this.getSortIcon('received')}
                     </div>
                   </th>
-                  <th onclick="Proposals.toggleSort('balance')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="Proposals.toggleSort('balance')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-end gap-1">
                       <span>Balance</span>
                       ${this.getSortIcon('balance')}
                     </div>
                   </th>
-                  <th onclick="Proposals.toggleSort('method')" class="py-2 px-2 text-center border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+                  <th onclick="Proposals.toggleSort('method')" class="bg-amber-100 py-2.5 px-2 text-center border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
                     <div class="flex items-center justify-center gap-1">
                       <span>Method</span>
                       ${this.getSortIcon('method')}
                     </div>
                   </th>
-                  <th class="py-2 px-3 text-center">Actions</th>
+                  <th class="bg-amber-100 py-2.5 px-3 text-center text-amber-950 font-black">Actions</th>
                 </tr>
               </thead>
               <tbody id="prop-table-body" class="divide-y divide-slate-100 font-semibold text-slate-700">
@@ -267,7 +265,10 @@ var Proposals = window.Proposals = {
     try {
       this.cars = await window.api.getCars() || [];
       this.shops = await window.api.getShops() || [];
-      this.deliveries = await window.api.getShopDeliveries() || [];
+      const rawDeliveries = await window.api.getShopDeliveries() || [];
+      this.deliveries = (window.Reports && typeof Reports.applyKhataSettlementToDeliveries === 'function')
+        ? Reports.applyKhataSettlementToDeliveries(rawDeliveries, this.shops)
+        : rawDeliveries;
 
       // Populate Car selector
       const carSel = document.getElementById('prop-car-select');
@@ -332,74 +333,74 @@ var Proposals = window.Proposals = {
 
   getSortIcon(field) {
     if (this.sortField !== field) {
-      return `<i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-300 ml-1 inline-block"></i>`;
+      return `<i data-lucide="arrow-up-down" class="w-3 h-3 text-amber-800/40 ml-1 inline-block"></i>`;
     }
     return this.sortOrder === 'asc'
-      ? `<i data-lucide="arrow-up" class="w-3 h-3 text-amber-600 ml-1 inline-block"></i>`
-      : `<i data-lucide="arrow-down" class="w-3 h-3 text-amber-600 ml-1 inline-block"></i>`;
+      ? `<i data-lucide="arrow-up" class="w-3 h-3 text-amber-900 ml-1 inline-block"></i>`
+      : `<i data-lucide="arrow-down" class="w-3 h-3 text-amber-900 ml-1 inline-block"></i>`;
   },
 
   renderTableHead() {
     const thead = document.getElementById('prop-table-head');
     if (!thead) return;
     thead.innerHTML = `
-      <tr>
-        <th class="py-2 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
-        <th onclick="Proposals.toggleSort('date')" class="py-2 px-3 border-r border-slate-200 whitespace-nowrap cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+      <tr class="bg-amber-100 border-b-2 border-amber-300">
+        <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+        <th onclick="Proposals.toggleSort('date')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 whitespace-nowrap cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
           <div class="flex items-center justify-between gap-1">
             <span>Date</span>
             ${this.getSortIcon('date')}
           </div>
         </th>
-        <th onclick="Proposals.toggleSort('invoice')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+        <th onclick="Proposals.toggleSort('invoice')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
           <div class="flex items-center justify-between gap-1">
             <span>Invoice #</span>
             ${this.getSortIcon('invoice')}
           </div>
         </th>
-        <th onclick="Proposals.toggleSort('car_driver')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+        <th onclick="Proposals.toggleSort('car_driver')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
           <div class="flex items-center justify-between gap-1">
             <span>Car / Driver</span>
             ${this.getSortIcon('car_driver')}
           </div>
         </th>
-        <th onclick="Proposals.toggleSort('shop')" class="py-2 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+        <th onclick="Proposals.toggleSort('shop')" class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
           <div class="flex items-center justify-between gap-1">
             <span>Salesman</span>
             ${this.getSortIcon('shop')}
           </div>
         </th>
-        <th onclick="Proposals.toggleSort('cartons')" class="py-2 px-2 text-center border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+        <th onclick="Proposals.toggleSort('cartons')" class="bg-amber-100 py-2.5 px-2 text-center border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
           <div class="flex items-center justify-center gap-1">
             <span>Cartons</span>
             ${this.getSortIcon('cartons')}
           </div>
         </th>
-        <th onclick="Proposals.toggleSort('total')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+        <th onclick="Proposals.toggleSort('total')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
           <div class="flex items-center justify-end gap-1">
             <span>Total</span>
             ${this.getSortIcon('total')}
           </div>
         </th>
-        <th onclick="Proposals.toggleSort('received')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+        <th onclick="Proposals.toggleSort('received')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
           <div class="flex items-center justify-end gap-1">
             <span>Received</span>
             ${this.getSortIcon('received')}
           </div>
         </th>
-        <th onclick="Proposals.toggleSort('balance')" class="py-2 px-3 text-right border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+        <th onclick="Proposals.toggleSort('balance')" class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
           <div class="flex items-center justify-end gap-1">
             <span>Balance</span>
             ${this.getSortIcon('balance')}
           </div>
         </th>
-        <th onclick="Proposals.toggleSort('method')" class="py-2 px-2 text-center border-r border-slate-200 cursor-pointer hover:bg-slate-200/70 select-none transition-colors">
+        <th onclick="Proposals.toggleSort('method')" class="bg-amber-100 py-2.5 px-2 text-center border-r border-amber-200 cursor-pointer hover:bg-amber-200 text-amber-950 font-black select-none transition-colors">
           <div class="flex items-center justify-center gap-1">
             <span>Method</span>
             ${this.getSortIcon('method')}
           </div>
         </th>
-        <th class="py-2 px-3 text-center">Actions</th>
+        <th class="bg-amber-100 py-2.5 px-3 text-center text-amber-950 font-black">Actions</th>
       </tr>
     `;
     if (window.lucide) lucide.createIcons({ root: thead });
@@ -683,6 +684,7 @@ var Proposals = window.Proposals = {
       let badgeClass = 'bg-slate-100 text-slate-700';
       if (d.payment_method === 'Cash') badgeClass = 'bg-emerald-100 text-emerald-800';
       else if (d.payment_method === 'Online') badgeClass = 'bg-blue-100 text-blue-800';
+      else if ((d.payment_method || '').includes('Cash') && (d.payment_method || '').includes('Online')) badgeClass = 'bg-purple-100 text-purple-800';
       else if (d.payment_method === 'Credit') badgeClass = 'bg-amber-100 text-amber-800';
 
       const delCtns = d.delivered_ctns !== undefined ? (Number(d.delivered_ctns) || 0) : (Number(d.total_cartons_delivered) || 0);
@@ -699,8 +701,8 @@ var Proposals = window.Proposals = {
       totalShopers += netShopers;
       totalReturned += retTotal;
       totalSales += (Number(d.total_amount) || 0);
-      totalCash += (Number(d.received_amount) || 0);
-      totalDue += (Number(d.remaining_balance) || 0);
+      totalCash += (d.effective_received_amount !== undefined ? Number(d.effective_received_amount) : (Number(d.received_amount) || 0));
+      totalDue += (d.effective_remaining_balance !== undefined ? Number(d.effective_remaining_balance) : (Number(d.remaining_balance) || 0));
 
       return `
         <tr class="hover:bg-slate-50/70 transition-colors">
@@ -716,7 +718,7 @@ var Proposals = window.Proposals = {
             <div class="text-[10px] text-slate-500 font-semibold leading-tight">${d.shop_phone || d.shop_address || ''}</div>
           </td>
           <td class="py-1.5 px-2 text-center font-black text-xs text-blue-700 bg-blue-50/30 border-r border-slate-200">
-            <div>
+            <div class="flex items-center justify-center gap-1.5 whitespace-nowrap">
               ${(netCtns > 0 && netShopers > 0)
                 ? `<span class="text-blue-700 font-black">${netCtns} <span class="text-[10px] font-black text-blue-900 bg-blue-100 px-1.5 py-0.5 rounded-md">ctns</span></span> <span class="text-slate-300 font-bold mx-0.5">•</span> <span class="text-sky-600 font-black">${netShopers} <span class="text-[10px] font-black text-sky-900 bg-sky-100 px-1.5 py-0.5 rounded-md">shp</span></span>`
                 : (netShopers > 0
@@ -724,21 +726,21 @@ var Proposals = window.Proposals = {
                   : `<span class="text-blue-700 font-black">${netCtns} <span class="text-[10px] font-black text-blue-900 bg-blue-100 px-1.5 py-0.5 rounded-md">ctns</span></span>`
                 )
               }
+              ${retTotal > 0 ? `
+                <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-black leading-none" title="${retTotal} returned (${retCtns} ctns, ${retShopers} shopers)">
+                  -${retTotal} ret
+                </span>
+              ` : ''}
             </div>
-            ${retTotal > 0 ? `
-              <span class="inline-block px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-black mt-0.5" title="${retTotal} returned (${retCtns} ctns, ${retShopers} shopers)">
-                -${retTotal} ret
-              </span>
-            ` : ''}
           </td>
           <td class="py-1.5 px-3 text-right font-black text-slate-900 text-xs tabular-nums border-r border-slate-200">
             Rs. ${Math.round(d.total_amount).toLocaleString()}
           </td>
           <td class="py-1.5 px-3 text-right font-black text-emerald-700 text-xs tabular-nums border-r border-slate-200">
-            Rs. ${Math.round(d.received_amount).toLocaleString()}
+            Rs. ${Math.round(d.effective_received_amount !== undefined ? d.effective_received_amount : (d.received_amount || 0)).toLocaleString()}
           </td>
-          <td class="py-1.5 px-3 text-right font-black text-xs tabular-nums border-r border-slate-200 ${d.remaining_balance > 0 ? 'text-rose-600' : 'text-slate-400'}">
-            Rs. ${Math.round(d.remaining_balance).toLocaleString()}
+          <td class="py-1.5 px-3 text-right font-black text-xs tabular-nums border-r border-slate-200 ${(d.effective_remaining_balance !== undefined ? d.effective_remaining_balance : (d.remaining_balance || 0)) > 0 ? 'text-rose-600' : 'text-slate-400'}">
+            Rs. ${Math.round(d.effective_remaining_balance !== undefined ? d.effective_remaining_balance : (d.remaining_balance || 0)).toLocaleString()}
           </td>
           <td class="py-1.5 px-2 text-center border-r border-slate-200">
             <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${badgeClass}">
@@ -760,7 +762,7 @@ var Proposals = window.Proposals = {
               </button>
               <button type="button" onclick="Proposals.openEditDeliveryModal(${d.id})"
                       class="w-7 h-7 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs"
-                      title="Edit Delivery Order Details">
+                      title="Edit Sale Order (Open in Sale Tab)">
                 <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
               </button>
               <button type="button" onclick="Proposals.deleteDeliveryOrder(${d.id}, '${d.invoice_no}')"
@@ -777,13 +779,13 @@ var Proposals = window.Proposals = {
     if (tfoot) {
       tfoot.innerHTML = `
         <tr class="bg-slate-100/95 text-slate-900 border-t-2 border-slate-300">
-          <td colspan="5" class="py-2.5 px-3 uppercase tracking-wider font-black text-[11px] border-r border-slate-200 text-left">
-            <div class="flex items-center gap-1.5 font-black text-slate-900 text-xs">
+          <td colspan="5" class="py-2.5 px-3 uppercase tracking-wider font-black text-xs border-r border-slate-200 text-left">
+            <div class="flex items-center gap-1.5 font-black text-slate-900 text-sm">
               <span class="text-amber-700 font-black">TOTAL:</span>
               <span>${this.filteredDeliveries.length} ${this.filteredDeliveries.length === 1 ? 'DELIVERY' : 'DELIVERIES'}</span>
             </div>
           </td>
-          <td class="py-2.5 px-2 text-center font-black text-xs text-blue-800 bg-blue-100/40 border-r border-slate-200 tabular-nums">
+          <td class="py-2.5 px-2 text-center font-black text-sm text-blue-800 bg-blue-100/40 border-r border-slate-200 tabular-nums">
             <div>
               ${(totalCtns > 0 && totalShopers > 0)
                 ? `<span>${totalCtns} ctns</span> <span class="text-slate-400 font-normal">•</span> <span class="text-sky-700">${totalShopers} shp</span>`
@@ -793,19 +795,19 @@ var Proposals = window.Proposals = {
                 )
               }
             </div>
-            ${totalReturned > 0 ? `<div class="text-rose-600 font-bold text-[10px]" title="${totalReturned} returned">(-${totalReturned})</div>` : ''}
+            ${totalReturned > 0 ? `<div class="text-rose-600 font-bold text-[11.5px]" title="${totalReturned} returned">(-${totalReturned})</div>` : ''}
           </td>
-          <td class="py-2.5 px-3 text-right font-black text-slate-900 text-xs tabular-nums border-r border-slate-200">
+          <td class="py-2.5 px-3 text-right font-black text-slate-900 text-sm tabular-nums border-r border-slate-200">
             Rs. ${Math.round(totalSales).toLocaleString()}
           </td>
-          <td class="py-2.5 px-3 text-right font-black text-emerald-700 text-xs tabular-nums border-r border-slate-200">
+          <td class="py-2.5 px-3 text-right font-black text-emerald-700 text-sm tabular-nums border-r border-slate-200">
             Rs. ${Math.round(totalCash).toLocaleString()}
           </td>
-          <td class="py-2.5 px-3 text-right font-black text-xs tabular-nums border-r border-slate-200 ${totalDue > 0 ? 'text-rose-600' : 'text-slate-400'}">
+          <td class="py-2.5 px-3 text-right font-black text-sm tabular-nums border-r border-slate-200 ${totalDue > 0 ? 'text-rose-600' : 'text-slate-400'}">
             Rs. ${Math.round(totalDue).toLocaleString()}
           </td>
-          <td class="py-2.5 px-2 text-center border-r border-slate-200 text-slate-400 font-bold text-xs">—</td>
-          <td class="py-2.5 px-3 text-center text-slate-400 font-bold text-xs">—</td>
+          <td class="py-2.5 px-2 text-center border-r border-slate-200 text-slate-400 font-bold text-sm">—</td>
+          <td class="py-2.5 px-3 text-center text-slate-400 font-bold text-sm">—</td>
         </tr>
       `;
     }
@@ -833,7 +835,15 @@ var Proposals = window.Proposals = {
             await Customers.loadData();
             if (Customers.selectedShopId) Customers.selectShop(Customers.selectedShopId);
           }
-          app.showAlert({ title: 'Deleted', message: `Delivery order ${invoiceNo} removed successfully.` });
+          if (window.ShopSales && typeof ShopSales.loadData === 'function') {
+            ShopSales.loadData();
+          }
+          if (window.CarLoading && typeof CarLoading.loadData === 'function') {
+            CarLoading.loadData();
+          }
+          if (window.Dashboard && typeof Dashboard.loadStats === 'function') {
+            Dashboard.loadStats();
+          }
         } catch (e) {
           app.showAlert({ title: 'Error', message: e.message });
         } finally {
@@ -844,100 +854,9 @@ var Proposals = window.Proposals = {
     }, 'deleting delivery order invoice');
   },
 
-  async openEditDeliveryModal(id) {
-    let d = (this.deliveries || []).find(item => item.id == id);
-    if (!d) {
-      try {
-        const fetched = await window.api.getShopDelivery(id);
-        if (fetched && !fetched.error) d = fetched;
-      } catch (err) {}
-    }
-    if (!d) return app.showAlert({ title: 'Error', message: 'Delivery record not found.' });
-
-    const rawDate = d.date ? d.date.split(' ')[0] : new Date().toISOString().split('T')[0];
-    const rawTime = d.date && d.date.includes(' ') ? d.date.split(' ')[1].slice(0, 5) : '12:00';
-    const currentMethod = (d.payment_method || 'Cash').toLowerCase().includes('online') ? 'Online' : 'Cash';
-
-    const content = `
-      <form onsubmit="Proposals.saveEditedDelivery(event, ${d.id})" class="space-y-4">
-        <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
-          <div class="flex items-center justify-between text-xs text-slate-500">
-            <span>Invoice: <strong class="text-slate-800 font-mono">${d.invoice_no || ('INV-' + d.id)}</strong></span>
-            <span>Shop: <strong class="text-slate-800">${d.shop_name || 'Walk-in'}</strong></span>
-          </div>
-          <div class="flex items-center justify-between text-xs text-slate-500 pt-1 border-t border-slate-200">
-            <span>Total Bill: <strong class="text-emerald-700">Rs. ${Number(d.total_amount || 0).toLocaleString()}</strong></span>
-            <span>Paid: <strong class="text-slate-800">Rs. ${Number(d.paid_amount || 0).toLocaleString()}</strong></span>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">Date</label>
-            <input type="date" id="edit-del-date" value="${rawDate}" required
-                   class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-emerald-500 bg-white">
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">Payment Method</label>
-            <select id="edit-del-method" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-emerald-500 bg-white">
-              <option value="Cash" ${currentMethod === 'Cash' ? 'selected' : ''}>Cash</option>
-              <option value="Online" ${currentMethod === 'Online' ? 'selected' : ''}>Online</option>
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Notes / Remarks</label>
-          <textarea id="edit-del-notes" rows="2"
-                    placeholder="Delivery notes, vehicle remarks..."
-                    class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-emerald-500 bg-white">${d.notes || ''}</textarea>
-        </div>
-
-        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-          <button type="button" onclick="app.closeModal()"
-                  class="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-medium hover:bg-slate-50 cursor-pointer">
-            Cancel
-          </button>
-          <button type="submit"
-                  class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-xs cursor-pointer">
-            Save Changes
-          </button>
-        </div>
-      </form>
-    `;
-
-    app.showModal({
-      title: `Edit Delivery Details #${d.invoice_no || d.id}`,
-      content,
-      maxWidth: 'max-w-md'
-    });
-  },
-
-  async saveEditedDelivery(e, id) {
-    e.preventDefault();
-    const date = document.getElementById('edit-del-date')?.value;
-    const method = document.getElementById('edit-del-method')?.value || 'Cash';
-    const notes = document.getElementById('edit-del-notes')?.value || '';
-
-    try {
-      app.showLoading();
-      const res = await window.api.updateShopDelivery(id, { date, payment_method: method, notes });
-      if (res && res.error) {
-        app.showAlert({ title: 'Error', message: res.error });
-        return;
-      }
-      app.closeModal();
-      await this.loadData();
-      if (window.Customers && typeof Customers.loadData === 'function') {
-        await Customers.loadData();
-        if (Customers.selectedShopId) Customers.selectShop(Customers.selectedShopId);
-      }
-      app.showAlert({ title: 'Updated', message: 'Delivery details updated successfully.' });
-    } catch (err) {
-      app.showAlert({ title: 'Error', message: err.message });
-    } finally {
-      app.hideLoading();
-    }
+  openEditDeliveryModal(id) {
+    if (!id) return;
+    app.navigate('shop-sales', { editDeliveryId: id });
   },
 
   printReport() {
@@ -990,8 +909,8 @@ var Proposals = window.Proposals = {
       totalShopers += Math.max(0, dShp - rShp);
       totalReturned += (rCtns + rShp);
       totalSales += (Number(d.total_amount) || 0);
-      totalCash += (Number(d.received_amount) || 0);
-      totalPending += (Number(d.remaining_balance) || 0);
+      totalCash += (d.effective_received_amount !== undefined ? Number(d.effective_received_amount) : (Number(d.received_amount) || 0));
+      totalPending += (d.effective_remaining_balance !== undefined ? Number(d.effective_remaining_balance) : (Number(d.remaining_balance) || 0));
     });
 
     const dispatchedText = (totalShopers > 0 && totalCartons > 0)

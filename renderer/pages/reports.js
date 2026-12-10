@@ -30,21 +30,19 @@ window.Reports = {
     container.innerHTML = `
       <div class="h-full flex flex-col gap-3.5 w-full overflow-y-auto custom-scrollbar">
         
-        <!-- Header -->
-        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shrink-0 no-print">
-          <div class="flex items-center gap-3">
-            <div class="w-11 h-11 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-600 flex items-center justify-center shrink-0 shadow-2xs">
-              <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
+        <!-- Header Banner -->
+        <div class="bg-gradient-to-r from-blue-950 via-slate-900 to-slate-900 text-white p-4 px-5 rounded-2xl shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border border-blue-800/40 shrink-0 no-print">
+          <div>
+            <div class="flex items-center gap-2 mb-1">
+              <span class="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 font-mono text-[11px] font-black border border-blue-500/30">REPORTS</span>
+              <h2 class="text-2xl font-black tracking-tight text-white">Factory Reports</h2>
             </div>
-            <div>
-              <h2 class="text-xl md:text-2xl font-black text-slate-900 tracking-tight">Factory Reports</h2>
-              <p class="text-xs text-slate-500 font-medium">Daily &amp; monthly tracking for delivery vehicles, raw materials stock, and warehouse inventory in standard A5 format.</p>
-            </div>
+            <p class="text-xs text-slate-300 font-medium">Daily &amp; monthly tracking for delivery vehicles, raw materials stock, and warehouse inventory in standard A5 format.</p>
           </div>
 
           <div class="flex items-center gap-2 flex-wrap">
             <button type="button" onclick="Reports.printCurrentReport()"
-                    class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+                    class="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95"
                     title="Print Active Report (A5)">
               <i data-lucide="printer" class="w-4 h-4"></i> Print Report
             </button>
@@ -98,6 +96,10 @@ window.Reports = {
     await this.loadTabContent();
   },
 
+  async loadData() {
+    await this.loadTabContent();
+  },
+
   async loadTabContent() {
     const container = document.getElementById('reports-tab-content');
     if (!container) return;
@@ -115,11 +117,57 @@ window.Reports = {
     if (window.lucide) lucide.createIcons();
   },
 
+  applyKhataSettlementToDeliveries(deliveries, shops) {
+    const shopRemainingMap = new Map();
+    (shops || []).forEach(s => {
+      shopRemainingMap.set(String(s.id), Math.max(0, Number(s.amount) || 0));
+    });
+
+    const byShop = new Map();
+    const cloned = (deliveries || []).map(d => ({ ...d }));
+    cloned.forEach(d => {
+      const key = String(d.shop_id || '');
+      if (!byShop.has(key)) byShop.set(key, []);
+      byShop.get(key).push(d);
+    });
+
+    byShop.forEach((list, shopKey) => {
+      // Allocate current shop Khata balance newest-first so settled invoices reflect 0 due
+      list.sort((a, b) => {
+        const da = String(a.date || '');
+        const db = String(b.date || '');
+        if (db !== da) return db.localeCompare(da);
+        return (Number(b.id) || 0) - (Number(a.id) || 0);
+      });
+      let rem = shopRemainingMap.has(shopKey) ? shopRemainingMap.get(shopKey) : null;
+      list.forEach(d => {
+        const rawDue = Math.max(0, Number(d.remaining_balance) || 0);
+        const rawPaid = Number(d.received_amount) || 0;
+        if (rem === null) {
+          d.effective_remaining_balance = rawDue;
+          d.effective_received_amount = rawPaid;
+          return;
+        }
+        const effectiveDue = Math.min(rawDue, rem);
+        rem = Math.max(0, rem - effectiveDue);
+        const khataSettled = Math.max(0, rawDue - effectiveDue);
+        d.effective_remaining_balance = effectiveDue;
+        d.effective_received_amount = rawPaid + khataSettled;
+      });
+    });
+
+    return cloned;
+  },
+
   // -------------------------------------------------------------
   // TAB 1: CAR SALES & DELIVERIES
   // -------------------------------------------------------------
   async renderCarsReport(container) {
-    const allDeliveries = await window.api.getShopDeliveries() || [];
+    const [rawDeliveries, shops] = await Promise.all([
+      window.api.getShopDeliveries(),
+      window.api.getShops()
+    ]);
+    const allDeliveries = this.applyKhataSettlementToDeliveries(rawDeliveries || [], shops || []);
     this.deliveries = allDeliveries;
 
     // Filter by selected car and date
@@ -148,8 +196,8 @@ window.Reports = {
     filtered.forEach(d => {
       totalDeliveredCartons += Math.max(0, (d.total_cartons_delivered || 0) - (d.total_cartons_returned || 0));
       totalSales += (d.total_amount || 0);
-      totalCashReceived += (d.received_amount || 0);
-      totalRemainingKhata += (d.remaining_balance || 0);
+      totalCashReceived += (d.effective_received_amount !== undefined ? d.effective_received_amount : (d.received_amount || 0));
+      totalRemainingKhata += (d.effective_remaining_balance !== undefined ? d.effective_remaining_balance : (d.remaining_balance || 0));
     });
 
     // Also get in-car stock for selected car
@@ -263,10 +311,6 @@ window.Reports = {
           </div>
         </div>
 
-        <button type="button" onclick="Reports.printCarReport()"
-                class="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs rounded-xl flex items-center gap-1.5 shadow-xs transition-all cursor-pointer">
-          <i data-lucide="printer" class="w-3.5 h-3.5 text-amber-400"></i> Print Report
-        </button>
       </div>
 
       <div id="rpt-cars-body" class="flex-1 flex flex-col gap-4">
@@ -315,18 +359,18 @@ window.Reports = {
 
         <div class="overflow-x-auto flex-1">
           <table class="w-full text-left text-xs border-collapse border border-slate-200">
-            <thead class="bg-slate-100/70 text-[10px] font-black uppercase text-slate-500 border-b border-slate-200">
-              <tr>
-                <th class="py-2 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
-                <th class="py-2 px-3 border-r border-slate-200 whitespace-nowrap min-w-[85px]">Date</th>
-                <th class="py-2 px-3 border-r border-slate-200">Invoice #</th>
-                <th class="py-2 px-3 border-r border-slate-200">Vehicle &amp; Driver</th>
-                <th class="py-2 px-3 border-r border-slate-200">Salesman</th>
-                <th class="py-2 px-2 text-center border-r border-slate-200">Cartons</th>
-                <th class="py-2 px-3 text-right border-r border-slate-200">Total (Rs.)</th>
-                <th class="py-2 px-3 text-right border-r border-slate-200">Cash (Rs.)</th>
-                <th class="py-2 px-3 text-right border-r border-slate-200">Balance Due</th>
-                <th class="py-2 px-3 text-center">Action</th>
+            <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+              <tr class="bg-amber-100 border-b-2 border-amber-300">
+                <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+                <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 whitespace-nowrap min-w-[85px] text-amber-950 font-black">Date</th>
+                <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Invoice #</th>
+                <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Vehicle &amp; Driver</th>
+                <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Salesman</th>
+                <th class="bg-amber-100 py-2.5 px-2 text-center border-r border-amber-200 text-amber-950 font-black">Cartons</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Total (Rs.)</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Cash (Rs.)</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Balance Due</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-center text-amber-950 font-black">Action</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100 font-semibold text-slate-700">
@@ -346,9 +390,9 @@ window.Reports = {
                     ` : ''}
                   </td>
                   <td class="py-1.5 px-3 text-right font-black text-slate-900 text-xs border-r border-slate-200">Rs. ${Math.round(d.total_amount).toLocaleString()}</td>
-                  <td class="py-1.5 px-3 text-right font-black text-emerald-700 text-xs border-r border-slate-200">Rs. ${Math.round(d.received_amount).toLocaleString()}</td>
-                  <td class="py-1.5 px-3 text-right font-black text-xs ${d.remaining_balance > 0 ? 'text-rose-600' : 'text-slate-400'} border-r border-slate-200">
-                    Rs. ${Math.round(d.remaining_balance).toLocaleString()}
+                  <td class="py-1.5 px-3 text-right font-black text-emerald-700 text-xs border-r border-slate-200">Rs. ${Math.round(d.effective_received_amount !== undefined ? d.effective_received_amount : (d.received_amount || 0)).toLocaleString()}</td>
+                  <td class="py-1.5 px-3 text-right font-black text-xs ${(d.effective_remaining_balance !== undefined ? d.effective_remaining_balance : (d.remaining_balance || 0)) > 0 ? 'text-rose-600' : 'text-slate-400'} border-r border-slate-200">
+                    Rs. ${Math.round(d.effective_remaining_balance !== undefined ? d.effective_remaining_balance : (d.remaining_balance || 0)).toLocaleString()}
                   </td>
                   <td class="py-1.5 px-3 text-center">
                     <button type="button" onclick="ShopSales.printDeliveryInvoice(${d.id})"
@@ -399,8 +443,8 @@ window.Reports = {
     filtered.forEach(d => {
       totalDeliveredCartons += Math.max(0, (d.total_cartons_delivered || 0) - (d.total_cartons_returned || 0));
       totalSales += (d.total_amount || 0);
-      totalCashReceived += (d.received_amount || 0);
-      totalRemainingKhata += (d.remaining_balance || 0);
+      totalCashReceived += (d.effective_received_amount !== undefined ? d.effective_received_amount : (d.received_amount || 0));
+      totalRemainingKhata += (d.effective_remaining_balance !== undefined ? d.effective_remaining_balance : (d.remaining_balance || 0));
     });
 
     let carInventoryHtml = '';
@@ -668,10 +712,6 @@ window.Reports = {
           </div>
         </div>
 
-        <button type="button" onclick="Reports.printRawReport()"
-                class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs rounded-xl flex items-center gap-2 shadow-xs transition-all cursor-pointer">
-          <i data-lucide="printer" class="w-3.5 h-3.5 text-amber-400"></i> Print Report
-        </button>
       </div>
 
       <div id="rpt-raw-body" class="flex-1 flex flex-col gap-4">
@@ -764,11 +804,27 @@ window.Reports = {
       rawList = rawList.filter(m => m.category === this.selectedRawCategory);
     }
 
+    const checkLowStock = (m) => {
+      if (window.RawMaterials && typeof RawMaterials.isLowStock === 'function') {
+        return RawMaterials.isLowStock(m);
+      }
+      const minAlert = Number(m.min_stock_alert) || 0;
+      const currentStock = Number(m.current_stock) || 0;
+      if (currentStock <= 0) return true;
+      if (minAlert > 0) {
+        const isBulk = Boolean(m.has_bulk) && Number(m.pack_size) > 1;
+        const packSize = Number(m.pack_size) || 1;
+        const currentPacks = isBulk ? (currentStock / packSize) : currentStock;
+        return currentPacks <= minAlert;
+      }
+      return false;
+    };
+
     let totalValuation = 0;
     let lowStockCount = 0;
     rawList.forEach(m => {
       totalValuation += (m.total_value || (m.current_stock * m.cost_price) || 0);
-      if (m.current_stock <= m.min_stock_alert) lowStockCount++;
+      if (checkLowStock(m)) lowStockCount++;
     });
 
     return `
@@ -803,22 +859,22 @@ window.Reports = {
       <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex-1 flex flex-col">
         <div class="overflow-x-auto flex-1">
           <table class="w-full text-left text-xs">
-            <thead class="bg-slate-100/70 text-[10px] font-black uppercase text-slate-500 border-b border-slate-200">
-              <tr>
-                <th class="py-2.5 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
-                <th class="py-2.5 px-3 border-r border-slate-200">Material Name</th>
-                <th class="py-2.5 px-3 border-r border-slate-200">Category</th>
-                <th class="py-2.5 px-3 text-right border-r border-slate-200">Purchased</th>
-                <th class="py-2.5 px-3 text-right border-r border-slate-200">Used</th>
-                <th class="py-2.5 px-3 text-right border-r border-slate-200">In Stock</th>
-                <th class="py-2.5 px-3 text-right border-r border-slate-200">Unit Cost</th>
-                <th class="py-2.5 px-3 text-right border-r border-slate-200">Total Value (Rs.)</th>
-                <th class="py-2.5 px-3 text-center">Status</th>
+            <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+              <tr class="bg-amber-100 border-b-2 border-amber-300">
+                <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+                <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Material Name</th>
+                <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Category</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Purchased</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Used</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">In Stock</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Unit Cost</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Total Value (Rs.)</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-center text-amber-950 font-black">Status</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100 font-semibold text-slate-700">
               ${rawList.map((m, idx) => {
-                const isLow = m.current_stock <= m.min_stock_alert;
+                const isLow = checkLowStock(m);
                 const pur = purchasesByMaterial[m.id];
                 const use = usageByMaterial[m.id];
                 return `
@@ -1002,10 +1058,6 @@ window.Reports = {
           </div>
         </div>
 
-        <button type="button" onclick="Reports.printInventoryReport()"
-                class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs rounded-xl flex items-center gap-2 shadow-xs transition-all cursor-pointer">
-          <i data-lucide="printer" class="w-3.5 h-3.5 text-amber-400"></i> Print Report
-        </button>
       </div>
 
       <div id="rpt-inventory-body" class="flex-1 flex flex-col gap-4">
@@ -1133,17 +1185,17 @@ window.Reports = {
 
         <div class="overflow-x-auto flex-1">
           <table class="w-full text-left text-xs">
-            <thead class="bg-slate-100/70 text-[10px] font-black uppercase text-slate-500 border-b border-slate-200">
-              <tr>
-                <th class="py-2 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
-                <th class="py-2 px-3 border-r border-slate-200">Product / Packaging</th>
-                <th class="py-2 px-2 text-center border-r border-slate-200">Packing Spec</th>
-                <th class="py-2 px-3 text-right border-r border-slate-200">Packed in Period</th>
-                <th class="py-2 px-3 text-right border-r border-slate-200">Unit Cost (Rs.)</th>
-                <th class="py-2 px-3 text-right border-r border-slate-200">Sale Price (Rs.)</th>
-                <th class="py-2 px-3 text-right border-r border-slate-200">Margin / Unit</th>
-                <th class="py-2 px-3 text-right border-r border-slate-200">Factory Stock</th>
-                <th class="py-2 px-3 text-right">Total Sale Worth</th>
+            <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+              <tr class="bg-amber-100 border-b-2 border-amber-300">
+                <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+                <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Product / Packaging</th>
+                <th class="bg-amber-100 py-2.5 px-2 text-center border-r border-amber-200 text-amber-950 font-black">Packing Spec</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Packed in Period</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Unit Cost (Rs.)</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Sale Price (Rs.)</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Margin / Unit</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Factory Stock</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right text-amber-950 font-black">Total Sale Worth</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100 font-semibold text-slate-700">
@@ -1218,14 +1270,20 @@ window.Reports = {
   // TAB 4: FACTORY PROFIT & LOSS / EXPENSES
   // -------------------------------------------------------------
   async renderFinanceReport(container) {
-    const deliveries = await window.api.getShopDeliveries() || [];
-    const expenses = await window.api.getExpenses() || [];
-    this.financeDeliveries = deliveries;
-    this.expenses = expenses;
+    const [deliveries, expenses, shops, suppliers] = await Promise.all([
+      window.api.getShopDeliveries() || [],
+      window.api.getExpenses() || [],
+      window.api.getShops() || [],
+      window.api.getSuppliers() || []
+    ]);
+    this.financeDeliveries = deliveries || [];
+    this.expenses = expenses || [];
+    this.shops = shops || [];
+    this.suppliers = suppliers || [];
 
     // Filter by period
-    let filtDeliv = deliveries;
-    let filtExp = expenses;
+    let filtDeliv = this.financeDeliveries;
+    let filtExp = this.expenses;
 
     if (this.periodType === 'daily' && this.selectedDate) {
       filtDeliv = filtDeliv.filter(d => d.date === this.selectedDate);
@@ -1265,6 +1323,8 @@ window.Reports = {
     const estCogs = Math.round(totalSales * 0.70);
     const grossProfit = totalSales - estCogs;
     const netProfit = grossProfit - totalExpenses;
+
+    const khataStats = this.computeKhataStats();
 
     container.innerHTML = `
       <!-- Filters -->
@@ -1342,21 +1402,58 @@ window.Reports = {
           </div>
         </div>
 
-        <button type="button" onclick="Reports.printFinanceReport()"
-                class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs rounded-xl flex items-center gap-2 shadow-xs transition-all cursor-pointer">
-          <i data-lucide="printer" class="w-3.5 h-3.5 text-amber-400"></i> Print Report
-        </button>
       </div>
 
       <div id="rpt-finance-body" class="flex-1 flex flex-col gap-4">
-        ${this.renderFinanceBody(totalSales, totalCashReceived, estCogs, totalExpenses, netProfit, filtExp)}
+        ${this.renderFinanceBody(totalSales, totalCashReceived, estCogs, totalExpenses, netProfit, filtExp, khataStats)}
       </div>
     `;
   },
 
-  renderFinanceBody(totalSales, totalCashReceived, estCogs, totalExpenses, netProfit, filtExp) {
+  computeKhataStats() {
+    const shopsList = this.shops || [];
+    let salesmenReceivable = 0;
+    let salesmenPaidTotal = 0;
+    let salesmenWithBalance = 0;
+    shopsList.forEach(s => {
+      const amt = Number(s.amount) || 0;
+      if (amt > 0) {
+        salesmenReceivable += amt;
+        salesmenWithBalance++;
+      }
+      salesmenPaidTotal += (Number(s.total_paid) || 0);
+    });
+
+    const suppliersList = this.suppliers || [];
+    let suppliersPayable = 0;
+    let suppliersPaidTotal = 0;
+    let suppliersWithBalance = 0;
+    suppliersList.forEach(s => {
+      const amt = Number(s.amount) || 0;
+      if (amt > 0) {
+        suppliersPayable += amt;
+        suppliersWithBalance++;
+      }
+      suppliersPaidTotal += (Number(s.total_paid) || 0);
+    });
+
+    return {
+      totalSalesmen: shopsList.length,
+      salesmenReceivable,
+      salesmenPaidTotal,
+      salesmenWithBalance,
+      totalSuppliers: suppliersList.length,
+      suppliersPayable,
+      suppliersPaidTotal,
+      suppliersWithBalance
+    };
+  },
+
+  renderFinanceBody(totalSales, totalCashReceived, estCogs, totalExpenses, netProfit, filtExp, khataStats = null) {
+    const khata = khataStats || this.computeKhataStats();
+
     return `
-      <!-- Financial Cards -->
+      <!-- Financial Cards (Row 1) -->
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
         <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
           <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Total Sales</p>
@@ -1387,6 +1484,85 @@ window.Reports = {
         </div>
       </div>
 
+      <!-- Khata Accounts Performance (Row 2 - Salesmen Khata & Sellers Khata) -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        
+        <!-- Salesmen Khata Panel -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+          <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+            <div class="flex items-center gap-2">
+              <div class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold shadow-2xs">
+                <i data-lucide="users" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <h4 class="font-black text-xs text-slate-900 uppercase tracking-wider">Salesmen Khata</h4>
+                <p class="text-[10px] text-slate-500 font-medium">Customer credit balances &amp; collections</p>
+              </div>
+            </div>
+            <button type="button" onclick="app.navigate('customers')" class="text-[11px] font-black text-amber-800 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 px-3 py-1 rounded-xl border border-amber-200 transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95">
+              <span>Open Khata</span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5 text-amber-600"></i>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5 text-center">
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
+              <span class="text-[10px] font-bold uppercase text-slate-500 block">Total Salesmen</span>
+              <span class="text-lg font-black text-slate-900 tabular-nums">${khata.totalSalesmen || 0}</span>
+              <span class="text-[10px] font-bold text-slate-400 block">All profiles</span>
+            </div>
+            <div class="bg-rose-50/80 p-2.5 rounded-xl border border-rose-200/80">
+              <span class="text-[10px] font-black uppercase text-rose-700 block">To Collect</span>
+              <span class="text-lg font-black text-rose-700 tabular-nums">Rs. ${Math.round(khata.salesmenReceivable || 0).toLocaleString()}</span>
+              <span class="text-[10px] font-black text-rose-600 block">${khata.salesmenWithBalance || 0} salesmen due</span>
+            </div>
+            <div class="bg-emerald-50/80 p-2.5 rounded-xl border border-emerald-200/80">
+              <span class="text-[10px] font-black uppercase text-emerald-800 block">Total Collected</span>
+              <span class="text-lg font-black text-emerald-700 tabular-nums">Rs. ${Math.round(khata.salesmenPaidTotal || 0).toLocaleString()}</span>
+              <span class="text-[10px] font-bold text-emerald-600 block">Total received</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sellers / Suppliers Khata Panel -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+          <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+            <div class="flex items-center gap-2">
+              <div class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shadow-2xs">
+                <i data-lucide="truck" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <h4 class="font-black text-xs text-slate-900 uppercase tracking-wider">Suppliers Khata</h4>
+                <p class="text-[10px] text-slate-500 font-medium">Raw material supplier debt &amp; payments</p>
+              </div>
+            </div>
+            <button type="button" onclick="app.navigate('suppliers')" class="text-[11px] font-black text-blue-800 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-3 py-1 rounded-xl border border-blue-200 transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95">
+              <span>Open Khata</span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5 text-blue-600"></i>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5 text-center">
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
+              <span class="text-[10px] font-bold uppercase text-slate-500 block">Total Sellers</span>
+              <span class="text-lg font-black text-slate-900 tabular-nums">${khata.totalSuppliers || 0}</span>
+              <span class="text-[10px] font-bold text-slate-400 block">All suppliers</span>
+            </div>
+            <div class="bg-amber-50/80 p-2.5 rounded-xl border border-amber-200/80">
+              <span class="text-[10px] font-black uppercase text-amber-800 block">To Pay</span>
+              <span class="text-lg font-black text-amber-700 tabular-nums">Rs. ${Math.round(khata.suppliersPayable || 0).toLocaleString()}</span>
+              <span class="text-[10px] font-black text-amber-600 block">${khata.suppliersWithBalance || 0} vendors due</span>
+            </div>
+            <div class="bg-emerald-50/80 p-2.5 rounded-xl border border-emerald-200/80">
+              <span class="text-[10px] font-black uppercase text-emerald-800 block">Total Paid</span>
+              <span class="text-lg font-black text-emerald-700 tabular-nums">Rs. ${Math.round(khata.suppliersPaidTotal || 0).toLocaleString()}</span>
+              <span class="text-[10px] font-bold text-emerald-600 block">Total vendor paid</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
       <!-- Expenses Breakdown Table -->
       <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex-1 flex flex-col">
         <div class="p-3.5 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
@@ -1396,13 +1572,13 @@ window.Reports = {
 
         <div class="overflow-x-auto flex-1">
           <table class="w-full text-left text-xs">
-            <thead class="bg-slate-100/70 text-[10px] font-black uppercase text-slate-500 border-b border-slate-200">
-              <tr>
-                <th class="py-2 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
-                <th class="py-2 px-3 border-r border-slate-200 whitespace-nowrap min-w-[85px]">Date</th>
-                <th class="py-2 px-3 border-r border-slate-200">Category</th>
-                <th class="py-2 px-3 border-r border-slate-200">Details</th>
-                <th class="py-2 px-3 text-right">Amount (Rs.)</th>
+            <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+              <tr class="bg-amber-100 border-b-2 border-amber-300">
+                <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+                <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 whitespace-nowrap min-w-[85px] text-amber-950 font-black">Date</th>
+                <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Category</th>
+                <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Details</th>
+                <th class="bg-amber-100 py-2.5 px-3 text-right text-amber-950 font-black">Amount (Rs.)</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100 font-semibold text-slate-700">
@@ -1474,8 +1650,9 @@ window.Reports = {
     const estCogs = Math.round(totalSales * 0.70);
     const grossProfit = totalSales - estCogs;
     const netProfit = grossProfit - totalExpenses;
+    const khataStats = this.computeKhataStats();
 
-    el.innerHTML = this.renderFinanceBody(totalSales, totalCashReceived, estCogs, totalExpenses, netProfit, filtExp);
+    el.innerHTML = this.renderFinanceBody(totalSales, totalCashReceived, estCogs, totalExpenses, netProfit, filtExp, khataStats);
     if (window.lucide) lucide.createIcons({ root: el });
   },
 
@@ -1513,8 +1690,8 @@ window.Reports = {
     filtered.forEach(d => {
       totalCartons += (d.total_cartons_delivered || 0);
       totalSales += (d.total_amount || 0);
-      totalCash += (d.received_amount || 0);
-      totalDue += (d.remaining_balance || 0);
+      totalCash += (d.effective_received_amount !== undefined ? d.effective_received_amount : (d.received_amount || 0));
+      totalDue += (d.effective_remaining_balance !== undefined ? d.effective_remaining_balance : (d.remaining_balance || 0));
     });
 
     const html = `
@@ -1559,8 +1736,8 @@ window.Reports = {
                 <td style="border: 1px solid #000; padding: 3px 5px; font-size: 8px; font-weight: 700; color: #000;">${d.shop_name}</td>
                 <td style="border: 1px solid #000; padding: 3px 5px; text-align: center; font-size: 8px; font-weight: 700; color: #000; white-space: nowrap;">${d.total_cartons_delivered || 0}</td>
                 <td style="border: 1px solid #000; padding: 3px 5px; text-align: right; font-weight: 700; font-size: 8.5px; color: #000; white-space: nowrap;">Rs. ${Math.round(d.total_amount).toLocaleString()}</td>
-                <td style="border: 1px solid #000; padding: 3px 5px; text-align: right; font-weight: 800; font-size: 8.5px; color: #000; white-space: nowrap;">Rs. ${Math.round(d.received_amount).toLocaleString()}</td>
-                <td style="border: 1px solid #000; padding: 3px 5px; text-align: right; font-weight: 800; font-size: 8.5px; color: #000; white-space: nowrap;">Rs. ${Math.round(d.remaining_balance).toLocaleString()}</td>
+                <td style="border: 1px solid #000; padding: 3px 5px; text-align: right; font-weight: 800; font-size: 8.5px; color: #000; white-space: nowrap;">Rs. ${Math.round(d.effective_received_amount !== undefined ? d.effective_received_amount : (d.received_amount || 0)).toLocaleString()}</td>
+                <td style="border: 1px solid #000; padding: 3px 5px; text-align: right; font-weight: 800; font-size: 8.5px; color: #000; white-space: nowrap;">Rs. ${Math.round(d.effective_remaining_balance !== undefined ? d.effective_remaining_balance : (d.remaining_balance || 0)).toLocaleString()}</td>
               </tr>
             `).join('')}
             ${filtered.length === 0 ? '<tr><td colspan="7" style="border: 1px solid #000; padding: 10px; text-align: center; font-weight: 600; color: #000;">No delivery orders found for this selection.</td></tr>' : ''}
@@ -1860,11 +2037,15 @@ window.Reports = {
 
   async printFinanceReport() {
     const s = this.settings;
-    const deliveries = await window.api.getShopDeliveries() || [];
-    const expenses = await window.api.getExpenses() || [];
+    const [deliveries, expenses, shops, suppliers] = await Promise.all([
+      window.api.getShopDeliveries() || [],
+      window.api.getExpenses() || [],
+      window.api.getShops() || [],
+      window.api.getSuppliers() || []
+    ]);
 
-    let filtDeliv = deliveries;
-    let filtExp = expenses;
+    let filtDeliv = deliveries || [];
+    let filtExp = expenses || [];
     if (this.periodType === 'daily' && this.selectedDate) {
       filtDeliv = filtDeliv.filter(d => d.date === this.selectedDate);
       filtExp = filtExp.filter(e => e.date === this.selectedDate);
@@ -1901,6 +2082,30 @@ window.Reports = {
     const grossProfit = totalSales - estCogs;
     const netProfit = grossProfit - totalExpenses;
 
+    let salesmenReceivable = 0;
+    let salesmenPaidTotal = 0;
+    let salesmenWithBalance = 0;
+    (shops || []).forEach(sh => {
+      const amt = Number(sh.amount) || 0;
+      if (amt > 0) {
+        salesmenReceivable += amt;
+        salesmenWithBalance++;
+      }
+      salesmenPaidTotal += (Number(sh.total_paid) || 0);
+    });
+
+    let suppliersPayable = 0;
+    let suppliersPaidTotal = 0;
+    let suppliersWithBalance = 0;
+    (suppliers || []).forEach(sup => {
+      const amt = Number(sup.amount) || 0;
+      if (amt > 0) {
+        suppliersPayable += amt;
+        suppliersWithBalance++;
+      }
+      suppliersPaidTotal += (Number(sup.total_paid) || 0);
+    });
+
     const html = `
       <div class="a5-container">
         <div class="a5-header" style="text-align:center; border-bottom: 2px solid #000; padding-bottom: 5px; margin-bottom: 6px;">
@@ -1923,7 +2128,7 @@ window.Reports = {
           </div>
         </div>
 
-        <div class="a5-summary-box" style="border: 1.5px solid #000; padding: 7px 11px; margin-top: 10px; font-size: 10.5px; font-weight: 600; background: #fff; color: #000;">
+        <div class="a5-summary-box" style="border: 1.5px solid #000; padding: 7px 11px; margin-top: 8px; font-size: 10.5px; font-weight: 600; background: #fff; color: #000;">
           <div class="a5-summary-row" style="display: flex; justify-content: space-between; padding: 3px 0;">
             <span style="font-weight: 600;">Total Sales:</span>
             <span style="font-weight: 700;">Rs. ${Math.round(totalSales).toLocaleString()}</span>
@@ -1946,7 +2151,46 @@ window.Reports = {
           </div>
         </div>
 
-        <div style="margin-top: 12px;">
+        <!-- Khata Accounts Performance Statement -->
+        <div style="border: 1.5px solid #000; padding: 6px 10px; margin-top: 8px; font-size: 10px; background: #fff; color: #000;">
+          <div style="font-weight: 800; font-size: 10.5px; text-transform: uppercase; border-bottom: 1px solid #000; padding-bottom: 3px; margin-bottom: 5px;">
+            Khata Accounts Summary (Salesmen &amp; Sellers)
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <div>
+              <div style="font-weight: 700; text-decoration: underline; margin-bottom: 2px;">Salesmen Khata (Receivables):</div>
+              <div style="display: flex; justify-content: space-between; padding: 1.5px 0;">
+                <span>Total to Receive:</span>
+                <span style="font-weight: 800; color: #000;">Rs. ${Math.round(salesmenReceivable).toLocaleString()}</span>
+              </div>
+              <div style="display: flex; justify-content: space-between; padding: 1.5px 0;">
+                <span>Pending Salesmen:</span>
+                <span style="font-weight: 700;">${salesmenWithBalance} salesmen</span>
+              </div>
+              <div style="display: flex; justify-content: space-between; padding: 1.5px 0;">
+                <span>Total Cash Collected:</span>
+                <span style="font-weight: 700;">Rs. ${Math.round(salesmenPaidTotal).toLocaleString()}</span>
+              </div>
+            </div>
+            <div>
+              <div style="font-weight: 700; text-decoration: underline; margin-bottom: 2px;">Suppliers Khata (Payables):</div>
+              <div style="display: flex; justify-content: space-between; padding: 1.5px 0;">
+                <span>Total to Pay:</span>
+                <span style="font-weight: 800; color: #000;">Rs. ${Math.round(suppliersPayable).toLocaleString()}</span>
+              </div>
+              <div style="display: flex; justify-content: space-between; padding: 1.5px 0;">
+                <span>Pending Suppliers:</span>
+                <span style="font-weight: 700;">${suppliersWithBalance} suppliers</span>
+              </div>
+              <div style="display: flex; justify-content: space-between; padding: 1.5px 0;">
+                <span>Total Paid to Suppliers:</span>
+                <span style="font-weight: 700;">Rs. ${Math.round(suppliersPaidTotal).toLocaleString()}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-top: 10px;">
           <div style="font-size: 10.5px; font-weight: 700; text-transform: uppercase; margin-bottom: 4px; color: #000;">Expenses Breakdown</div>
           <table class="a5-table" style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 9.5px; background: #fff;">
             <thead>
@@ -1969,7 +2213,7 @@ window.Reports = {
           </table>
         </div>
 
-        <div class="a5-signatures" style="margin-top: 30px; display: flex; justify-content: space-between;">
+        <div class="a5-signatures" style="margin-top: 25px; display: flex; justify-content: space-between;">
           <div class="a5-sig-line" style="border-top: 1.5px solid #000; width: 42%; text-align: center; font-size: 9.5px; padding-top: 4px; font-weight: 800; text-transform: uppercase;">Accountant</div>
           <div class="a5-sig-line" style="border-top: 1.5px solid #000; width: 42%; text-align: center; font-size: 9.5px; padding-top: 4px; font-weight: 800; text-transform: uppercase;">Owner / Manager</div>
         </div>

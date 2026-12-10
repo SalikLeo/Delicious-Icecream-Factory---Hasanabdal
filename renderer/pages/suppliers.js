@@ -7,32 +7,46 @@ window.Suppliers = {
   filterType: 'all', // 'all' | 'due' | 'zero'
   searchQuery: '',
   container: null,
+  txTransactions: [],
+  txFilteredTransactions: [],
+  txSearchQuery: '',
+  txSupplierFilter: '',
+  txTypeFilter: '',
+  txDateFrom: '',
+  txDateTo: '',
+  txPeriodType: 'all', // 'day' | 'month' | 'year' | 'custom' | 'all'
+  txSelectedDate: '',
+  txSelectedYear: new Date().getFullYear(),
+  txStartDate: '',
+  txEndDate: '',
 
   async render(container) {
     this.container = container;
     
     container.innerHTML = `
-      <div class="h-full flex flex-col gap-3.5 w-full overflow-hidden">
+      <div id="suppliers-khata-view" class="h-full flex flex-col gap-3.5 w-full overflow-hidden">
         
-        <!-- Header -->
-        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shrink-0 no-print">
-          <div class="flex items-center gap-3">
-            <div class="w-11 h-11 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-600 flex items-center justify-center shrink-0 shadow-2xs">
-              <i data-lucide="users" class="w-6 h-6"></i>
+        <!-- Header Banner -->
+        <div class="bg-gradient-to-r from-blue-950 via-slate-900 to-slate-900 text-white p-4 px-5 rounded-2xl shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border border-blue-800/40 shrink-0 no-print">
+          <div>
+            <div class="flex items-center gap-2 mb-1">
+              <span class="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 font-mono text-[11px] font-black border border-blue-500/30">SUPPLIERS</span>
+              <h2 class="text-2xl font-black tracking-tight text-white">Suppliers &amp; Vendor Khata</h2>
             </div>
-            <div>
-              <h2 class="text-xl md:text-2xl font-black text-slate-900 tracking-tight">Suppliers &amp; Vendor Khata</h2>
-              <p class="text-xs text-slate-500 font-medium">Manage raw material suppliers, vendor payable debt, make debt payments, and print A5 ledger statements.</p>
-            </div>
+            <p class="text-xs text-slate-300 font-medium">Manage raw material suppliers, vendor payable debt, make debt payments, and print A5 ledger statements.</p>
           </div>
 
           <div class="flex items-center gap-2 flex-wrap">
+            <button type="button" onclick="Suppliers.showTransactionsView()"
+                    class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95" title="View All Suppliers Transactions Table">
+              <i data-lucide="receipt" class="w-4 h-4 text-blue-600"></i> Transactions
+            </button>
             <button type="button" onclick="Suppliers.printSuppliersBalancesList()"
-                    class="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95" title="Print Suppliers Balances & Advance List">
+                    class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95" title="Print Suppliers Balances & Advance List">
               <i data-lucide="printer" class="w-4 h-4 text-slate-600"></i> Print
             </button>
             <button type="button" onclick="Suppliers.openSupplierModal()"
-                    class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95">
+                    class="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95">
               <i data-lucide="user-plus" class="w-4 h-4"></i> Add New Supplier
             </button>
           </div>
@@ -49,19 +63,19 @@ window.Suppliers = {
           <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
             <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Total Balance</p>
             <h3 class="text-2xl font-black text-rose-600 mt-1" id="sup-stat-due">Rs. 0</h3>
-            <p class="text-xs font-semibold text-rose-600 mt-1">Pending to pay</p>
+            <p class="text-xs font-semibold text-rose-600 mt-1" id="sup-stat-due-today">Today: Rs. 0</p>
+          </div>
+
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+            <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Paid Amount</p>
+            <h3 class="text-2xl font-black text-emerald-600 mt-1" id="sup-stat-paid">Rs. 0</h3>
+            <p class="text-xs font-semibold text-emerald-600 mt-1" id="sup-stat-paid-today">Today: Rs. 0</p>
           </div>
 
           <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
             <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">To Pay</p>
             <h3 class="text-2xl font-black text-amber-600 mt-1" id="sup-stat-pending">0</h3>
             <p class="text-xs font-semibold text-amber-600 mt-1">Suppliers with balance</p>
-          </div>
-
-          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-            <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Zero Balance</p>
-            <h3 class="text-2xl font-black text-emerald-700 mt-1" id="sup-stat-clean">0</h3>
-            <p class="text-xs font-semibold text-emerald-600 mt-1">Fully cleared</p>
           </div>
         </div>
 
@@ -119,6 +133,9 @@ window.Suppliers = {
         </div>
 
       </div>
+
+      <!-- Full-Page Suppliers Transactions Ledger (Table View) -->
+      <div id="suppliers-transactions-view" class="h-full flex flex-col gap-3.5 w-full overflow-hidden hidden"></div>
 
       <!-- Supplier Add/Edit Modal -->
       <div id="supplier-edit-modal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center z-[1300] p-4 cursor-pointer" onclick="if(event.target===this) Suppliers.closeSupplierModal()">
@@ -243,10 +260,15 @@ window.Suppliers = {
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label class="block text-[11px] font-black uppercase text-slate-500 mb-1">Payment Method</label>
-                <select id="spf-method" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none">
+                <select id="spf-method" onchange="Suppliers.onPaymentMethodChange(this.value)" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none">
                   <option value="Cash">💵 Cash</option>
                   <option value="Online">💳 Online</option>
+                  <option value="Split">🔀 Both (Cash + Online)</option>
                 </select>
+                <div id="spf-split-wrap" class="hidden grid-cols-2 gap-1.5 mt-1.5">
+                  <input type="number" min="0" step="any" id="spf-split-cash" placeholder="Cash Rs." oninput="Suppliers.syncSplitPayment('cash')" class="w-full px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-900 outline-none">
+                  <input type="number" min="0" step="any" id="spf-split-online" placeholder="Online Rs." oninput="Suppliers.syncSplitPayment('online')" class="w-full px-2 py-1 bg-indigo-50/60 border border-indigo-300 rounded-lg text-xs font-bold text-indigo-950 outline-none">
+                </div>
               </div>
               <div>
                 <label class="block text-[11px] font-black uppercase text-slate-500 mb-1">Payment Date &amp; Time</label>
@@ -355,28 +377,35 @@ window.Suppliers = {
 
   updateKPIs() {
     let totalDue = 0;
+    let totalDueToday = 0;
+    let totalPaid = 0;
+    let totalPaidToday = 0;
     let pendingSuppliers = 0;
-    let cleanSuppliers = 0;
 
     this.suppliers.forEach(s => {
       const bal = Number(s.amount) || 0;
       if (bal > 0) {
         totalDue += bal;
         pendingSuppliers++;
-      } else {
-        cleanSuppliers++;
       }
+      totalDueToday += (Number(s.today_balance) || 0);
+      totalPaid += (Number(s.total_paid) || 0);
+      totalPaidToday += (Number(s.today_paid) || 0);
     });
 
     const cntEl = document.getElementById('sup-stat-count');
     const dueEl = document.getElementById('sup-stat-due');
+    const dueTodayEl = document.getElementById('sup-stat-due-today');
+    const paidEl = document.getElementById('sup-stat-paid');
+    const paidTodayEl = document.getElementById('sup-stat-paid-today');
     const pendEl = document.getElementById('sup-stat-pending');
-    const cleanEl = document.getElementById('sup-stat-clean');
 
     if (cntEl) cntEl.textContent = `${this.suppliers.length} Suppliers`;
     if (dueEl) dueEl.textContent = `Rs. ${Math.round(totalDue).toLocaleString()}`;
+    if (dueTodayEl) dueTodayEl.textContent = `Today: Rs. ${Math.round(totalDueToday).toLocaleString()}`;
+    if (paidEl) paidEl.textContent = `Rs. ${Math.round(totalPaid).toLocaleString()}`;
+    if (paidTodayEl) paidTodayEl.textContent = `Today: Rs. ${Math.round(totalPaidToday).toLocaleString()}`;
     if (pendEl) pendEl.textContent = `${pendingSuppliers} Suppliers`;
-    if (cleanEl) cleanEl.textContent = `${cleanSuppliers} Suppliers`;
   },
 
   renderSuppliersList() {
@@ -411,7 +440,7 @@ window.Suppliers = {
              class="relative py-2.5 px-3 transition-all cursor-pointer flex items-center justify-between gap-3 border-b border-slate-100 ${isSelected ? 'bg-blue-50/80 font-bold' : 'hover:bg-slate-50'}">
           ${isSelected ? '<span class="absolute left-0 top-0 bottom-0 w-1 bg-blue-600 rounded-r shadow-xs"></span>' : ''}
           <div class="min-w-0 flex-1">
-            <h4 class="font-black text-xs text-slate-900 truncate">${s.name}</h4>
+            <h4 class="font-black text-sm text-slate-950 tracking-tight truncate">${s.name}</h4>
             <div class="text-[10px] text-slate-500 font-medium flex items-center gap-1.5 mt-0.5 leading-tight">
               <span>${s.contact_person || 'No Contact'}</span>
               <span>•</span>
@@ -503,7 +532,7 @@ window.Suppliers = {
       <div class="p-4 bg-slate-50/90 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 shrink-0">
         <div>
           <div class="flex items-center gap-2">
-            <h3 class="font-black text-base text-slate-900">${supplier.name}</h3>
+            <h3 class="font-black text-lg text-slate-950 tracking-tight">${supplier.name}</h3>
             <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${currentBal > 0 ? 'bg-rose-100 text-rose-700' : (currentBal < 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700')}">
               ${currentBal > 0 ? 'Balance' : (currentBal < 0 ? 'Advance' : 'Settled')}
             </span>
@@ -552,16 +581,16 @@ window.Suppliers = {
       <!-- Ledger Transactions Table -->
       <div class="flex-1 overflow-y-auto custom-scrollbar min-h-0">
         <table class="w-full text-left text-xs border-collapse border border-slate-200">
-          <thead class="bg-slate-100/70 text-[10px] font-black uppercase text-slate-500 border-b border-slate-200 sticky top-0 z-10">
-            <tr>
-              <th class="py-2 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
-              <th class="py-2 px-3 border-r border-slate-200 whitespace-nowrap min-w-[95px]">Date</th>
-              <th class="py-2 px-3 border-r border-slate-200">Invoice #</th>
-              <th class="py-2 px-3 border-r border-slate-200">Description</th>
-              <th class="py-2 px-3 text-right border-r border-slate-200">Total Bill</th>
-              <th class="py-2 px-3 text-right border-r border-slate-200">Paid</th>
-              <th class="py-2 px-3 text-right border-r border-slate-200">Balance</th>
-              <th class="py-2 px-3 text-center">Action</th>
+          <thead class="sticky top-0 z-20 bg-amber-100 text-[11px] font-black uppercase tracking-wider text-amber-950 shadow-xs border-b-2 border-amber-300 select-none">
+            <tr class="bg-amber-100 border-b-2 border-amber-300">
+              <th class="bg-amber-100 py-2.5 px-2 text-center w-10 border-r border-amber-200 text-amber-950 font-black">#</th>
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 whitespace-nowrap min-w-[95px] text-amber-950 font-black">Date</th>
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Invoice #</th>
+              <th class="bg-amber-100 py-2.5 px-3 border-r border-amber-200 text-amber-950 font-black">Description</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Total Bill</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Paid</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-right border-r border-amber-200 text-amber-950 font-black">Balance</th>
+              <th class="bg-amber-100 py-2.5 px-3 text-center text-amber-950 font-black">Action</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100 font-semibold text-slate-700">
@@ -805,7 +834,9 @@ window.Suppliers = {
         if (res && res.success) {
           app.showToast(`Supplier "${name}" deleted`, 'success');
           this.selectedSupplierId = null;
+          this.activeLedger = null;
           await this.loadData();
+          this.renderSupplierDetail();
           if (window.Purchases && Purchases.container) {
             Purchases.loadData();
           }
@@ -846,6 +877,40 @@ window.Suppliers = {
     if (window.lucide) lucide.createIcons({ root: modal });
   },
 
+  onPaymentMethodChange(val) {
+    const wrap = document.getElementById('spf-split-wrap');
+    if (!wrap) return;
+    if (val === 'Split') {
+      wrap.classList.remove('hidden');
+      wrap.classList.add('grid');
+      const total = Math.max(0, Number(document.getElementById('spf-amount')?.value) || 0);
+      const cInp = document.getElementById('spf-split-cash');
+      const oInp = document.getElementById('spf-split-online');
+      if (cInp && oInp) {
+        cInp.value = total || '';
+        oInp.value = '';
+      }
+    } else {
+      wrap.classList.add('hidden');
+      wrap.classList.remove('grid');
+    }
+  },
+
+  syncSplitPayment(source = 'online') {
+    const total = Math.max(0, Number(document.getElementById('spf-amount')?.value) || 0);
+    const cInp = document.getElementById('spf-split-cash');
+    const oInp = document.getElementById('spf-split-online');
+    if (source === 'online') {
+      let o = Math.max(0, Number(oInp?.value) || 0);
+      if (o > total) { o = total; if (oInp) oInp.value = o || ''; }
+      if (cInp) cInp.value = Math.max(0, total - o) || '';
+    } else {
+      let c = Math.max(0, Number(cInp?.value) || 0);
+      if (c > total) { c = total; if (cInp) cInp.value = c || ''; }
+      if (oInp) oInp.value = Math.max(0, total - c) || '';
+    }
+  },
+
   closePaymentModal() {
     const modal = document.getElementById('supplier-payment-modal');
     if (modal) {
@@ -867,7 +932,16 @@ window.Suppliers = {
     e.preventDefault();
     const supplierId = Number(document.getElementById('spf-supplier-id').value);
     const amount = Number(document.getElementById('spf-amount').value);
-    const paymentMethod = document.getElementById('spf-method').value;
+    const rawMethod = document.getElementById('spf-method').value;
+    let paymentMethod = rawMethod;
+    if (rawMethod === 'Split') {
+      const c = Math.round(Number(document.getElementById('spf-split-cash')?.value) || 0);
+      const o = Math.round(Number(document.getElementById('spf-split-online')?.value) || 0);
+      if (c > 0 && o > 0) paymentMethod = `Cash: ${c.toLocaleString()} + Online: ${o.toLocaleString()}`;
+      else if (o > 0) paymentMethod = 'Online';
+      else if (c > 0) paymentMethod = 'Cash';
+      else paymentMethod = 'Cash + Online';
+    }
     const date = document.getElementById('spf-date').value;
     const notes = document.getElementById('spf-notes').value.trim();
 
@@ -974,6 +1048,9 @@ window.Suppliers = {
         if (res && res.success) {
           app.showToast('Payment deleted and supplier balance reverted', 'success');
           await this.loadData();
+          if (this.selectedSupplierId) {
+            await this.selectSupplier(this.selectedSupplierId);
+          }
           if (window.Purchases && Purchases.container) {
             Purchases.loadData();
           }
@@ -1026,7 +1103,7 @@ window.Suppliers = {
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">Notes / Remarks</label>
           <input type="text" id="edit-sup-pay-notes" value="${pay.notes || ''}"
-                 placeholder="Cheque #, transaction ref, remarks..."
+                 placeholder="Online transaction ref, remarks..."
                  class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-emerald-500 bg-white">
         </div>
 
@@ -1065,6 +1142,9 @@ window.Suppliers = {
       }
       app.closeModal();
       await this.loadData();
+      if (this.selectedSupplierId) {
+        await this.selectSupplier(this.selectedSupplierId);
+      }
       app.showAlert({ title: 'Updated', message: 'Supplier payment details updated.' });
     } catch (err) {
       app.showAlert({ title: 'Error', message: err.message });
@@ -1073,16 +1153,58 @@ window.Suppliers = {
     }
   },
 
-  async printPaymentReceipt(paymentId) {
-    if (!this.activeLedger) {
-      if (this.selectedSupplierId) {
-        this.activeLedger = await window.api.getSupplierLedger(this.selectedSupplierId);
+  async printPaymentReceipt(paymentId, supplierId = null) {
+    let pay = null;
+    let s = null;
+
+    // 1. Fetch direct payment record from DB with joined supplier info
+    if (window.api && window.api.getSupplierPayment) {
+      try {
+        const fullPay = await window.api.getSupplierPayment(paymentId);
+        if (fullPay) {
+          pay = {
+            id: fullPay.id,
+            invoice_no: fullPay.receipt_no || `PAY-${fullPay.id}`,
+            date: fullPay.date,
+            created_at: fullPay.created_at,
+            paid_amount: fullPay.amount,
+            payment_method: fullPay.payment_method || 'Cash',
+            notes: fullPay.notes,
+            supplier_id: fullPay.supplier_id
+          };
+          s = (this.suppliers || []).find(x => x.id === fullPay.supplier_id) || {
+            id: fullPay.supplier_id,
+            name: fullPay.supplier_name,
+            contact_person: fullPay.contact_person,
+            phone: fullPay.supplier_phone,
+            amount: fullPay.supplier_balance
+          };
+        }
+      } catch (err) {
+        console.warn('Failed to load supplier payment directly:', err);
       }
     }
-    const entries = this.activeLedger ? this.activeLedger.entries : [];
-    const pay = entries.find(e => e.id === Number(paymentId) && e.record_type === 'payment');
 
-    const s = this.suppliers.find(x => x.id === this.selectedSupplierId);
+    // 2. Fallback to activeLedger or specified supplier ledger
+    if (!pay) {
+      const targetSupId = supplierId || this.selectedSupplierId;
+      if (targetSupId) {
+        if (!this.activeLedger || this.selectedSupplierId !== targetSupId) {
+          this.activeLedger = await window.api.getSupplierLedger(targetSupId);
+        }
+      }
+      const entries = this.activeLedger ? this.activeLedger.entries : [];
+      pay = entries.find(e => e.id === Number(paymentId) && e.record_type === 'payment');
+      if (pay && !s) {
+        const supId = pay.supplier_id || targetSupId;
+        s = (this.suppliers || []).find(x => x.id === supId);
+      }
+    }
+
+    if (!s && (supplierId || this.selectedSupplierId)) {
+      s = (this.suppliers || []).find(x => x.id === (supplierId || this.selectedSupplierId));
+    }
+
     const settings = app.settings || {};
     const company = settings.company_name || 'Delicious Superstar Foods';
     const phone = settings.company_phone || '';
@@ -1106,7 +1228,7 @@ window.Suppliers = {
           <div>
             <div><strong>Receipt / Ref #:</strong> <span style="font-weight: 800;">${pay ? pay.invoice_no : `PAY-${paymentId}`}</span></div>
             <div><strong>Paid To Supplier:</strong> ${s ? s.name : 'Supplier'}</div>
-            ${s && s.contact_person ? `<div><strong>Contact:</strong> ${s.contact_person} (${s.phone || ''})</div>` : ''}
+            ${s && (s.contact_person || s.phone) ? `<div><strong>Contact:</strong> ${s.contact_person ? s.contact_person + ' ' : ''}${s.phone ? '(' + s.phone + ')' : ''}</div>` : ''}
           </div>
           <div style="text-align: right; line-height: 1.55;">
             <div><strong>Date &amp; Time:</strong> ${app.formatDateTime(pay ? (pay.date || pay.created_at) : new Date(), pay ? pay.created_at : null)}</div>
@@ -1404,5 +1526,638 @@ window.Suppliers = {
     `;
 
     app.showA5Preview(html, 'Suppliers Balance & Advance Summary');
+  },
+
+  // =============================================================
+  // ALL SUPPLIERS TRANSACTIONS LEDGER (FULL PAGE TABLE VIEW)
+  // =============================================================
+  async showTransactionsView() {
+    const khataView = document.getElementById('suppliers-khata-view');
+    const txView = document.getElementById('suppliers-transactions-view');
+    if (!khataView || !txView) return;
+
+    khataView.classList.add('hidden');
+    txView.classList.remove('hidden');
+
+    const today = (window.app && typeof app.getTodayDate === 'function')
+      ? app.getTodayDate()
+      : (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+    if (!this.txSelectedDate) this.txSelectedDate = today;
+    if (!this.txStartDate) this.txStartDate = today;
+    if (!this.txEndDate) this.txEndDate = today;
+
+    this.renderTransactionsViewSkeleton();
+    await this.loadTransactions();
+  },
+
+  showKhataView() {
+    this.closeTransactionsView();
+  },
+
+  closeTransactionsView() {
+    const khataView = document.getElementById('suppliers-khata-view');
+    const txView = document.getElementById('suppliers-transactions-view');
+    if (!khataView || !txView) return;
+
+    txView.classList.add('hidden');
+    khataView.classList.remove('hidden');
+    if (window.lucide) lucide.createIcons();
+  },
+
+  async loadTransactions() {
+    const txView = document.getElementById('suppliers-transactions-view');
+    if (!txView) return;
+
+    try {
+      this.txTransactions = await window.api.getAllSupplierTransactions({
+        supplierId: this.txSupplierFilter ? Number(this.txSupplierFilter) : undefined,
+        fromDate: this.txDateFrom || undefined,
+        toDate: this.txDateTo || undefined,
+        type: this.txTypeFilter || undefined
+      }) || [];
+    } catch (e) {
+      console.error('Failed to load supplier transactions:', e);
+      this.txTransactions = [];
+    }
+
+    this.applyTxFilters();
+  },
+
+  setTxPeriod(period) {
+    this.txPeriodType = period;
+    const today = (window.app && typeof app.getTodayDate === 'function')
+      ? app.getTodayDate()
+      : (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+
+    if (period === 'day') {
+      if (!this.txSelectedDate) this.txSelectedDate = today;
+      this.txDateFrom = this.txSelectedDate;
+      this.txDateTo = this.txSelectedDate;
+    } else if (period === 'month') {
+      if (!this.txSelectedDate) this.txSelectedDate = today;
+      const ym = this.txSelectedDate.slice(0, 7);
+      this.txDateFrom = `${ym}-01`;
+      this.txDateTo = `${ym}-31`;
+    } else if (period === 'year') {
+      if (!this.txSelectedYear) this.txSelectedYear = new Date().getFullYear();
+      this.txDateFrom = `${this.txSelectedYear}-01-01`;
+      this.txDateTo = `${this.txSelectedYear}-12-31`;
+    } else if (period === 'custom') {
+      if (!this.txStartDate) this.txStartDate = today;
+      if (!this.txEndDate) this.txEndDate = today;
+      this.txDateFrom = this.txStartDate;
+      this.txDateTo = this.txEndDate;
+    } else if (period === 'all') {
+      this.txDateFrom = '';
+      this.txDateTo = '';
+    }
+
+    // Update pill tabs active styling
+    ['day', 'month', 'year', 'custom', 'all'].forEach(p => {
+      const btn = document.getElementById(`sup-tx-tab-${p}`);
+      if (btn) {
+        if (p === period) {
+          btn.className = 'px-3 py-1 text-xs rounded-lg cursor-pointer transition-all bg-white text-slate-950 shadow-xs border border-slate-200/80 font-black';
+        } else {
+          btn.className = 'px-3 py-1 text-xs rounded-lg cursor-pointer transition-all text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60';
+        }
+      }
+    });
+
+    const pickerWrap = document.getElementById('sup-tx-date-picker-wrap');
+    if (pickerWrap) {
+      pickerWrap.innerHTML = this.renderTxDatePickerHtml();
+      if (window.lucide) lucide.createIcons({ root: pickerWrap });
+    }
+
+    this.updateTxResetButton();
+    this.loadTransactions();
+  },
+
+  renderTxDatePickerHtml() {
+    if (this.txPeriodType === 'all') return '';
+
+    if (this.txPeriodType === 'custom') {
+      return `
+        <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-300 px-2.5 py-1 rounded-xl h-[34px]">
+          <span class="text-[10px] font-black uppercase text-slate-600">From</span>
+          <input type="date" id="sup-tx-start-date" value="${this.txStartDate || this.txSelectedDate || ''}" 
+                 onchange="Suppliers.onTxCustomDateChange('start', this.value)"
+                 oninput="Suppliers.onTxCustomDateChange('start', this.value)"
+                 class="bg-transparent text-xs font-bold text-slate-900 outline-none cursor-pointer font-mono">
+          <span class="text-[10px] font-black uppercase text-slate-600">To</span>
+          <input type="date" id="sup-tx-end-date" value="${this.txEndDate || this.txSelectedDate || ''}" 
+                 onchange="Suppliers.onTxCustomDateChange('end', this.value)"
+                 oninput="Suppliers.onTxCustomDateChange('end', this.value)"
+                 class="bg-transparent text-xs font-bold text-slate-900 outline-none cursor-pointer font-mono">
+        </div>
+      `;
+    }
+
+    if (this.txPeriodType === 'year') {
+      const curYear = new Date().getFullYear();
+      const years = [curYear, curYear - 1, curYear - 2, curYear + 1];
+      return `
+        <select id="sup-tx-date-input" onchange="Suppliers.onTxDateChange(this.value)" oninput="Suppliers.onTxDateChange(this.value)"
+                class="px-3 py-1 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none cursor-pointer h-[34px]">
+          ${years.map(y => `<option value="${y}" ${String(this.txSelectedYear) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
+        </select>
+      `;
+    }
+
+    if (this.txPeriodType === 'month') {
+      const ym = (this.txSelectedDate || '').slice(0, 7) || new Date().toISOString().slice(0, 7);
+      return `
+        <input type="month" id="sup-tx-date-input" value="${ym}"
+               onchange="Suppliers.onTxDateChange(this.value)"
+               oninput="Suppliers.onTxDateChange(this.value)"
+               class="px-2.5 py-1 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none cursor-pointer font-mono h-[34px]">
+      `;
+    }
+
+    // day
+    const curDate = this.txSelectedDate || (window.app && typeof app.getTodayDate === 'function' ? app.getTodayDate() : new Date().toISOString().slice(0, 10));
+    return `
+      <input type="date" id="sup-tx-date-input" value="${curDate}"
+             onchange="Suppliers.onTxDateChange(this.value)"
+             oninput="Suppliers.onTxDateChange(this.value)"
+             class="px-2.5 py-1 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none cursor-pointer font-mono h-[34px]">
+    `;
+  },
+
+  onTxDateChange(val) {
+    if (!val) return;
+    if (this.txPeriodType === 'year') {
+      this.txSelectedYear = Number(val);
+      this.txDateFrom = `${this.txSelectedYear}-01-01`;
+      this.txDateTo = `${this.txSelectedYear}-12-31`;
+    } else if (this.txPeriodType === 'month') {
+      this.txSelectedDate = `${val}-01`;
+      this.txDateFrom = `${val}-01`;
+      this.txDateTo = `${val}-31`;
+    } else {
+      this.txSelectedDate = val;
+      this.txDateFrom = val;
+      this.txDateTo = val;
+    }
+    this.updateTxResetButton();
+    this.loadTransactions();
+  },
+
+  onTxCustomDateChange(type, val) {
+    if (!val) return;
+    if (type === 'start') {
+      this.txStartDate = val;
+      this.txDateFrom = val;
+    }
+    if (type === 'end') {
+      this.txEndDate = val;
+      this.txDateTo = val;
+    }
+    this.updateTxResetButton();
+    this.loadTransactions();
+  },
+
+  isTxFilteredFromCurrent() {
+    return this.txPeriodType !== 'all';
+  },
+
+  resetTxToCurrent() {
+    this.setTxPeriod('all');
+  },
+
+  updateTxResetButton() {
+    const resetWrap = document.getElementById('sup-tx-reset-filter-wrap');
+    if (resetWrap) {
+      resetWrap.innerHTML = this.isTxFilteredFromCurrent() ? `
+        <button type="button" onclick="Suppliers.resetTxToCurrent()" 
+                class="w-8 h-8 rounded-xl flex items-center justify-center bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 hover:border-rose-300 shadow-2xs transition-all cursor-pointer active:scale-95" 
+                title="Reset period to All">
+          <i data-lucide="x" class="w-4 h-4 stroke-[2.5]"></i>
+        </button>
+      ` : '';
+      if (window.lucide) lucide.createIcons({ root: resetWrap });
+    }
+  },
+
+  onTxSearch(val) {
+    this.txSearchQuery = (val || '').toLowerCase().trim();
+    this.applyTxFilters();
+  },
+
+  onTxSupplierChange(val) {
+    this.txSupplierFilter = val;
+    this.loadTransactions();
+  },
+
+  onTxTypeChange(val) {
+    this.txTypeFilter = val;
+    this.loadTransactions();
+  },
+
+  applyTxFilters() {
+    let list = this.txTransactions || [];
+    if (this.txSearchQuery) {
+      const q = this.txSearchQuery;
+      list = list.filter(t => 
+        (t.supplier_name || '').toLowerCase().includes(q) ||
+        (t.invoice_no || '').toLowerCase().includes(q) ||
+        (t.notes || '').toLowerCase().includes(q) ||
+        (t.payment_method || '').toLowerCase().includes(q) ||
+        (t.summary_name || '').toLowerCase().includes(q)
+      );
+    }
+    this.txFilteredTransactions = list;
+    this.renderTxTable();
+    this.updateTxKPIs();
+  },
+
+  renderTransactionsViewSkeleton() {
+    const txView = document.getElementById('suppliers-transactions-view');
+    if (!txView) return;
+
+    const supplierOptions = (this.suppliers || []).map(s => 
+      `<option value="${s.id}" ${String(this.txSupplierFilter) === String(s.id) ? 'selected' : ''}>${s.name}</option>`
+    ).join('');
+
+    txView.innerHTML = `
+      <!-- Header Banner -->
+      <div class="bg-gradient-to-r from-blue-950 via-slate-900 to-slate-900 text-white p-4 px-5 rounded-2xl shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border border-blue-800/40 shrink-0 no-print">
+        <div>
+          <div class="flex items-center gap-2 mb-1">
+            <span class="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 font-mono text-[11px] font-black border border-blue-500/30">TRANSACTIONS</span>
+            <h2 class="text-2xl font-black tracking-tight text-white">Suppliers Transactions Ledger</h2>
+          </div>
+          <p class="text-xs text-slate-300 font-medium">Complete record of raw material purchases, invoices, and debt payment receipts.</p>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+          <button type="button" onclick="Suppliers.closeTransactionsView()"
+                  class="px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 shadow-xs transition-all flex items-center gap-2 cursor-pointer active:scale-95" title="Return to Khata Ledgers">
+            <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i> Back to Khata
+          </button>
+          <button type="button" onclick="Suppliers.printTransactionsReport()"
+                  class="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95">
+            <i data-lucide="printer" class="w-4 h-4 text-white"></i> Print Transactions
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Summary Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 shrink-0">
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
+          <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Total Transactions</p>
+          <h3 class="text-2xl font-black text-slate-900 mt-1" id="sup-tx-stat-count">0</h3>
+          <p class="text-xs font-semibold text-slate-500 mt-0.5">Entries recorded</p>
+        </div>
+
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
+          <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Total Purchases (Bill)</p>
+          <h3 class="text-2xl font-black text-rose-600 mt-1" id="sup-tx-stat-purchases">Rs. 0</h3>
+          <p class="text-xs font-semibold text-rose-600 mt-0.5">Total material cost</p>
+        </div>
+
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
+          <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Total Paid (Payments)</p>
+          <h3 class="text-2xl font-black text-emerald-600 mt-1" id="sup-tx-stat-paid">Rs. 0</h3>
+          <p class="text-xs font-semibold text-emerald-600 mt-0.5">Cash &amp; bank payments</p>
+        </div>
+
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
+          <p class="text-[11px] font-black uppercase text-slate-500 tracking-wider">Net Difference</p>
+          <h3 class="text-2xl font-black text-amber-600 mt-1" id="sup-tx-stat-balance">Rs. 0</h3>
+          <p class="text-xs font-semibold text-amber-600 mt-0.5">Purchases minus payments</p>
+        </div>
+      </div>
+
+      <!-- Filter Controls Bar -->
+      <div class="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-2.5 flex-1 min-w-[280px]">
+          <div class="relative flex-1">
+            <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+            <input type="text" id="sup-tx-search" value="${this.txSearchQuery || ''}" oninput="Suppliers.onTxSearch(this.value)"
+                   placeholder="Search invoice #, supplier name, notes..."
+                   class="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-blue-400">
+          </div>
+
+          <select id="sup-tx-supplier-filter" onchange="Suppliers.onTxSupplierChange(this.value)"
+                  class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:bg-white focus:border-blue-400">
+            <option value="">All Suppliers</option>
+            ${supplierOptions}
+          </select>
+
+          <select id="sup-tx-type-filter" onchange="Suppliers.onTxTypeChange(this.value)"
+                  class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:bg-white focus:border-blue-400">
+            <option value="" ${!this.txTypeFilter ? 'selected' : ''}>All Types</option>
+            <option value="purchase" ${this.txTypeFilter === 'purchase' ? 'selected' : ''}>Purchases Only</option>
+            <option value="payment" ${this.txTypeFilter === 'payment' ? 'selected' : ''}>Payments Only</option>
+          </select>
+        </div>
+
+        <!-- Uniform Time Period Filter & Date Pickers -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="flex bg-slate-200/70 p-0.5 rounded-xl border border-slate-300/70 h-[34px] items-center shadow-inner">
+            <button type="button" id="sup-tx-tab-day" onclick="Suppliers.setTxPeriod('day')" 
+                    class="px-3 py-1 text-xs rounded-lg cursor-pointer transition-all ${this.txPeriodType === 'day' ? 'bg-white text-slate-950 shadow-xs border border-slate-200/80 font-black' : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">Daily</button>
+            <button type="button" id="sup-tx-tab-month" onclick="Suppliers.setTxPeriod('month')" 
+                    class="px-3 py-1 text-xs rounded-lg cursor-pointer transition-all ${this.txPeriodType === 'month' ? 'bg-white text-slate-950 shadow-xs border border-slate-200/80 font-black' : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">Monthly</button>
+            <button type="button" id="sup-tx-tab-year" onclick="Suppliers.setTxPeriod('year')" 
+                    class="px-3 py-1 text-xs rounded-lg cursor-pointer transition-all ${this.txPeriodType === 'year' ? 'bg-white text-slate-950 shadow-xs border border-slate-200/80 font-black' : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">Annual</button>
+            <button type="button" id="sup-tx-tab-custom" onclick="Suppliers.setTxPeriod('custom')" 
+                    class="px-3 py-1 text-xs rounded-lg cursor-pointer transition-all ${this.txPeriodType === 'custom' ? 'bg-white text-slate-950 shadow-xs border border-slate-200/80 font-black' : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">Custom Range</button>
+            <button type="button" id="sup-tx-tab-all" onclick="Suppliers.setTxPeriod('all')" 
+                    class="px-3 py-1 text-xs rounded-lg cursor-pointer transition-all ${this.txPeriodType === 'all' ? 'bg-white text-slate-950 shadow-xs border border-slate-200/80 font-black' : 'text-slate-700 font-bold hover:text-slate-950 hover:bg-white/60'}">All</button>
+          </div>
+
+          <div id="sup-tx-date-picker-wrap">
+            ${this.renderTxDatePickerHtml()}
+          </div>
+
+          <div id="sup-tx-reset-filter-wrap">
+            ${this.isTxFilteredFromCurrent() ? `
+              <button type="button" onclick="Suppliers.resetTxToCurrent()" 
+                      class="w-8 h-8 rounded-xl flex items-center justify-center bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 hover:border-rose-300 shadow-2xs transition-all cursor-pointer active:scale-95" 
+                      title="Reset period to All">
+                <i data-lucide="x" class="w-4 h-4 stroke-[2.5]"></i>
+              </button>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+
+      <!-- Transactions Table Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="flex-1 overflow-y-auto custom-scrollbar" id="sup-tx-table-container">
+          <!-- Injected by renderTxTable() -->
+        </div>
+
+        <!-- Sticky Table Footer with Totals -->
+        <div id="sup-tx-table-footer" class="p-3 bg-slate-50 border-t border-slate-200 shrink-0 flex items-center justify-between text-xs font-bold text-slate-700">
+        </div>
+      </div>
+    `;
+
+    if (window.lucide) lucide.createIcons();
+  },
+
+  renderTxTable() {
+    const container = document.getElementById('sup-tx-table-container');
+    const footer = document.getElementById('sup-tx-table-footer');
+    if (!container) return;
+
+    const list = this.txFilteredTransactions || [];
+
+    if (list.length === 0) {
+      container.innerHTML = `
+        <div class="h-full flex flex-col items-center justify-center p-12 text-center text-slate-400">
+          <i data-lucide="receipt" class="w-12 h-12 opacity-30 mb-2"></i>
+          <h4 class="font-black text-slate-700 text-sm">No transactions found</h4>
+          <p class="text-xs text-slate-500 mt-1">Try clearing your search query or selecting a different date range.</p>
+        </div>
+      `;
+      if (footer) footer.innerHTML = '<span>0 records found</span>';
+      if (window.lucide) lucide.createIcons();
+      return;
+    }
+
+    let totalBills = 0;
+    let totalPaid = 0;
+
+    const rows = list.map((tx, idx) => {
+      const isPurchase = tx.record_type === 'purchase';
+      const bill = Number(tx.total_cost) || 0;
+      const paid = Number(tx.paid_amount) || 0;
+      totalBills += bill;
+      totalPaid += paid;
+
+      const dateStr = (typeof app !== 'undefined' && app.formatDateTime) 
+        ? app.formatDateTime(tx.date, tx.created_at) 
+        : (tx.date || '');
+      const typeBadge = isPurchase
+        ? `<span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-black uppercase tracking-wider whitespace-nowrap">Raw Purchase</span>`
+        : `<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black uppercase tracking-wider whitespace-nowrap">Debt Payment</span>`;
+
+      const invBadge = isPurchase
+        ? `<span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-900 border border-blue-200 font-mono font-black text-xs whitespace-nowrap">${tx.invoice_no || ('PUR-' + tx.id)}</span>`
+        : `<span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-900 border border-emerald-200 font-mono font-black text-xs whitespace-nowrap">${tx.invoice_no || ('PAY-' + tx.id)}</span>`;
+
+      const actionBtn = isPurchase
+        ? `<button type="button" onclick="if(window.Purchases && Purchases.viewReceipt) Purchases.viewReceipt(${tx.id})"
+                   class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs mx-auto"
+                   title="Print Purchase Voucher (A5)">
+             <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+           </button>`
+        : `<button type="button" onclick="Suppliers.printPaymentReceipt(${tx.id}, ${tx.supplier_id || 'null'})"
+                   class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-2xs mx-auto"
+                   title="Print Payment Receipt (A5)">
+             <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+           </button>`;
+
+      return `
+        <tr class="hover:bg-slate-50/80 transition-colors">
+          <td class="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-slate-600 text-xs tabular-nums">${idx + 1}</td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-xs font-bold text-slate-800 whitespace-nowrap">${dateStr}</td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-xs">
+            <div class="font-black text-slate-900">${tx.supplier_name || '—'}</div>
+            ${tx.supplier_phone ? `<div class="text-[10px] text-slate-500 font-medium">${tx.supplier_phone}</div>` : ''}
+          </td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-center">${invBadge}</td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-center">${typeBadge}</td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-xs text-slate-700 max-w-[200px]">
+            <div class="font-bold text-slate-800 truncate" title="${tx.summary_name || ''}">${tx.summary_name || (isPurchase ? 'Raw Material' : 'Payment')}</div>
+            ${tx.notes ? `<div class="text-[10px] text-slate-500 truncate" title="${tx.notes}">${tx.notes}</div>` : ''}
+          </td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-right font-black text-slate-900 text-xs tabular-nums whitespace-nowrap">
+            ${bill > 0 ? `Rs. ${Math.round(bill).toLocaleString()}` : '<span class="text-slate-400 font-normal">—</span>'}
+          </td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-right font-black text-emerald-600 text-xs tabular-nums whitespace-nowrap">
+            ${paid > 0 ? `Rs. ${Math.round(paid).toLocaleString()}` : '<span class="text-slate-400 font-normal">—</span>'}
+          </td>
+          <td class="py-2.5 px-3 border-r border-slate-200 text-xs font-semibold text-slate-600 text-center whitespace-nowrap">
+            ${tx.payment_method || (isPurchase ? 'Credit' : 'Cash')}
+          </td>
+          <td class="py-2.5 px-2 text-center w-12">
+            ${actionBtn}
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    container.innerHTML = `
+      <table class="w-full text-left text-xs border-collapse border border-slate-200">
+        <thead class="sticky top-0 bg-slate-50 border-b border-slate-200 z-10">
+          <tr class="text-[10px] font-black uppercase text-slate-600">
+            <th class="py-2.5 px-3 border-r border-slate-200 w-10 text-center">#</th>
+            <th class="py-2.5 px-3 border-r border-slate-200 whitespace-nowrap">Date &amp; Time</th>
+            <th class="py-2.5 px-3 border-r border-slate-200">Supplier</th>
+            <th class="py-2.5 px-3 border-r border-slate-200 text-center whitespace-nowrap">Invoice #</th>
+            <th class="py-2.5 px-3 border-r border-slate-200 text-center">Type</th>
+            <th class="py-2.5 px-3 border-r border-slate-200">Description</th>
+            <th class="py-2.5 px-3 text-right border-r border-slate-200 whitespace-nowrap">Total Bill</th>
+            <th class="py-2.5 px-3 text-right border-r border-slate-200 whitespace-nowrap">Paid Amount</th>
+            <th class="py-2.5 px-3 text-center border-r border-slate-200 whitespace-nowrap">Method</th>
+            <th class="py-2.5 px-2 text-center w-12">Action</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100 font-semibold text-slate-700 bg-white">
+          ${rows}
+        </tbody>
+      </table>
+    `;
+
+    if (footer) {
+      footer.innerHTML = `
+        <div class="flex items-center gap-2 text-sm font-bold">
+          <span>Showing <strong class="text-slate-900">${list.length}</strong> transactions</span>
+        </div>
+        <div class="flex items-center gap-6 text-sm font-bold">
+          <span>Total Bill: <strong class="text-slate-900 font-black">Rs. ${Math.round(totalBills).toLocaleString()}</strong></span>
+          <span>Total Paid: <strong class="text-emerald-700 font-black">Rs. ${Math.round(totalPaid).toLocaleString()}</strong></span>
+          <span>Net Difference: <strong class="${totalBills - totalPaid >= 0 ? 'text-amber-700 font-black' : 'text-emerald-700 font-black'}">Rs. ${Math.round(totalBills - totalPaid).toLocaleString()}</strong></span>
+        </div>
+      `;
+    }
+
+    if (window.lucide) lucide.createIcons({ root: container });
+  },
+
+  updateTxKPIs() {
+    const list = this.txFilteredTransactions || [];
+    let totalBills = 0;
+    let totalPaid = 0;
+
+    list.forEach(t => {
+      totalBills += (Number(t.total_cost) || 0);
+      totalPaid += (Number(t.paid_amount) || 0);
+    });
+
+    const cntEl = document.getElementById('sup-tx-stat-count');
+    const purEl = document.getElementById('sup-tx-stat-purchases');
+    const paidEl = document.getElementById('sup-tx-stat-paid');
+    const balEl = document.getElementById('sup-tx-stat-balance');
+
+    if (cntEl) cntEl.textContent = `${list.length} Entries`;
+    if (purEl) purEl.textContent = `Rs. ${Math.round(totalBills).toLocaleString()}`;
+    if (paidEl) paidEl.textContent = `Rs. ${Math.round(totalPaid).toLocaleString()}`;
+    if (balEl) balEl.textContent = `Rs. ${Math.round(totalBills - totalPaid).toLocaleString()}`;
+  },
+
+  printTransactionsReport() {
+    const list = this.txFilteredTransactions || [];
+    if (list.length === 0) {
+      return app.showAlert({ title: 'No Transactions', message: 'There are no transactions in the current filter to print.' });
+    }
+
+    const settings = app.settings || {};
+    const company = settings.company_name || 'Delicious Superstar Foods';
+    const address = settings.company_address || '';
+    const phone = settings.company_phone || '';
+    const printDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const printTime = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+
+    let totalBills = 0;
+    let totalPaid = 0;
+
+    const rows = list.map((tx, idx) => {
+      const isPurchase = tx.record_type === 'purchase';
+      const bill = Number(tx.total_cost) || 0;
+      const paid = Number(tx.paid_amount) || 0;
+      totalBills += bill;
+      totalPaid += paid;
+
+      return `
+        <tr>
+          <td style="border: 1px solid #000; padding: 4.5px 4px; text-align: center; font-size: 9px; color: #000;">${idx + 1}</td>
+          <td style="border: 1px solid #000; padding: 4.5px 5px; font-size: 8.5px; font-weight: 700; color: #000; white-space: nowrap;">
+            ${(typeof app !== 'undefined' && app.formatDateTime) ? app.formatDateTime(tx.date, tx.created_at) : (tx.date || '')}
+          </td>
+          <td style="border: 1px solid #000; padding: 4.5px 6px; font-size: 9.5px; font-weight: 800; color: #000;">
+            ${tx.supplier_name || '—'}
+          </td>
+          <td style="border: 1px solid #000; padding: 4.5px 5px; text-align: center; font-size: 8.5px; font-family: monospace; font-weight: 700; color: #000;">
+            ${tx.invoice_no || ''}
+          </td>
+          <td style="border: 1px solid #000; padding: 4.5px 5px; text-align: center; font-size: 8px; font-weight: 800; text-transform: uppercase; color: #000;">
+            ${isPurchase ? 'Purchase' : 'Payment'}
+          </td>
+          <td style="border: 1px solid #000; padding: 4.5px 5px; font-size: 8.5px; color: #000;">
+            ${tx.summary_name || (isPurchase ? 'Raw Material' : 'Payment')} ${tx.notes ? '• ' + tx.notes : ''}
+          </td>
+          <td style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; font-size: 9px; font-weight: 700; color: #000; white-space: nowrap;">
+            ${bill > 0 ? 'Rs. ' + Math.round(bill).toLocaleString() : '-'}
+          </td>
+          <td style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; font-size: 9px; font-weight: 700; color: #000; white-space: nowrap;">
+            ${paid > 0 ? 'Rs. ' + Math.round(paid).toLocaleString() : '-'}
+          </td>
+          <td style="border: 1px solid #000; padding: 4.5px 5px; text-align: center; font-size: 8px; font-weight: 600; color: #000;">
+            ${tx.payment_method || (isPurchase ? 'Credit' : 'Cash')}
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    const html = `
+      <div class="receipt-a5" style="width: 100%; max-width: 148mm; margin: 0 auto; padding: 6px 8px 0 8px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #000; background: #fff; box-sizing: border-box; line-height: 1.35;">
+        <div style="text-align: center; border-bottom: 2px solid #000; padding-bottom: 5px; margin-bottom: 6px;">
+          <h1 style="font-size: 17px; font-weight: 800; text-transform: uppercase; margin: 0; letter-spacing: 0.5px; color: #000;">${company}</h1>
+          ${address ? `<p style="font-size: 10px; color: #000; margin: 2px 0 0 0; font-weight: 600;">${address}</p>` : ''}
+          ${phone ? `<p style="font-size: 9.5px; color: #000; margin: 2px 0 0 0; font-weight: 500;">Tel: ${phone}</p>` : ''}
+        </div>
+
+        <div style="text-align: center; margin-bottom: 8px;">
+          <h2 style="font-size: 13px; font-weight: 800; text-transform: uppercase; margin: 0; letter-spacing: 0.5px; color: #000;">
+            Suppliers Transactions Ledger
+          </h2>
+          <div style="font-size: 8.5px; font-weight: 600; color: #333; margin-top: 2px;">
+            Date: ${printDate} at ${printTime} • Total Entries: ${list.length}
+            ${this.txDateFrom || this.txDateTo ? ` | Range: ${this.txDateFrom || 'Start'} to ${this.txDateTo || 'Today'}` : ''}
+          </div>
+        </div>
+
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
+          <thead>
+            <tr style="background: #f1f5f9; text-transform: uppercase; font-size: 8px; font-weight: 800; color: #000;">
+              <th style="border: 1px solid #000; padding: 4px; width: 22px; text-align: center;">#</th>
+              <th style="border: 1px solid #000; padding: 4px; width: 62px; text-align: left;">Date</th>
+              <th style="border: 1px solid #000; padding: 4px; text-align: left;">Supplier</th>
+              <th style="border: 1px solid #000; padding: 4px; width: 50px; text-align: center;">Invoice</th>
+              <th style="border: 1px solid #000; padding: 4px; width: 45px; text-align: center;">Type</th>
+              <th style="border: 1px solid #000; padding: 4px; text-align: left;">Description</th>
+              <th style="border: 1px solid #000; padding: 4px; width: 60px; text-align: right;">Bill</th>
+              <th style="border: 1px solid #000; padding: 4px; width: 60px; text-align: right;">Paid</th>
+              <th style="border: 1px solid #000; padding: 4px; width: 45px; text-align: center;">Mode</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows}
+          </tbody>
+          <tfoot>
+            <tr style="background: #fff; font-weight: 800; border-top: 2px solid #000; color: #000;">
+              <td colspan="6" style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; text-transform: uppercase; font-size: 9px; color: #000;">TOTAL BILL:</td>
+              <td colspan="3" style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; font-size: 10px; font-weight: 800; color: #000;">Rs. ${Math.round(totalBills).toLocaleString()}</td>
+            </tr>
+            <tr style="background: #fff; font-weight: 800; color: #000;">
+              <td colspan="6" style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; text-transform: uppercase; font-size: 9px; color: #000;">TOTAL PAID:</td>
+              <td colspan="3" style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; font-size: 10px; font-weight: 800; color: #000;">Rs. ${Math.round(totalPaid).toLocaleString()}</td>
+            </tr>
+            <tr style="background: #f8fafc; font-weight: 800; color: #000;">
+              <td colspan="6" style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; text-transform: uppercase; font-size: 9px; color: #000;">NET BALANCE:</td>
+              <td colspan="3" style="border: 1px solid #000; padding: 4.5px 6px; text-align: right; font-size: 10px; font-weight: 800; color: #000;">Rs. ${Math.round(totalBills - totalPaid).toLocaleString()}</td>
+            </tr>
+          </tfoot>
+        </table>
+
+        <div style="margin-top: 30px; display: flex; justify-content: space-between; font-size: 9px;">
+          <div style="border-top: 1.5px solid #000; width: 38%; text-align: center; padding-top: 5px; font-weight: 800; text-transform: uppercase; color: #000; letter-spacing: 0.5px;">
+            Prepared By
+          </div>
+          <div style="border-top: 1.5px solid #000; width: 38%; text-align: center; padding-top: 5px; font-weight: 800; text-transform: uppercase; color: #000; letter-spacing: 0.5px;">
+            Authorized Signature
+          </div>
+        </div>
+      </div>
+    `;
+
+    app.showA5Preview(html, 'Suppliers Transactions Report');
   }
 };

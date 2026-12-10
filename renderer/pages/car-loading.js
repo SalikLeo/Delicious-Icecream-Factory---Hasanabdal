@@ -136,9 +136,22 @@ window.CarLoading = {
       return false;
     }
 
-    // If not currently on dispatch tab, switch to it automatically
+    // If not currently on dispatch tab, pre-add to dispatchItems and switch to dispatch tab
     if (this.activeTab !== 'dispatch') {
-      this.switchTab('dispatch');
+      const warehouse = Number(carton.factory_carton_stock) || 0;
+      const cur = Number(this.dispatchItems[carton.id]) || 0;
+      if (cur < warehouse) {
+        this.dispatchItems[carton.id] = cur + 1;
+        this.switchTab('dispatch');
+        app.playBeep('success');
+        app.showToast(`Scanned: ${carton.carton_name} (+1 ctn, To load: ${this.dispatchItems[carton.id]})`, 'success');
+        return true;
+      } else {
+        this.switchTab('dispatch');
+        app.playBeep('warning');
+        app.showToast(`Cannot load more ${carton.carton_name}. Stock limit (${warehouse} ctns) reached.`, 'warning');
+        return false;
+      }
     }
 
     const input = document.querySelector(`.dsp-qty-input[data-carton-id="${carton.id}"]`);

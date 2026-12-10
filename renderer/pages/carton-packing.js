@@ -2654,7 +2654,7 @@ window.CartonPacking = {
   },
 
   printReport() {
-    if (this.activeTab === 'history') {
+    if (this.activeTab === 'batches') {
       return this.printPackingHistoryReport();
     }
     const settings = app.settings || {};

@@ -25,8 +25,15 @@ const MUTATION_REGEX = /^(save|add|update|delete|run|process|load|unload|pay|rec
 
 function shouldBroadcastMethod(method, args = []) {
   if (!method) return false;
-  // Immediately broadcast license, daily scan counter, and pre-loading slips changes across terminals
-  if (method === 'setKv' && args && (args[0] === 'license_expires_at' || args[0] === 'icecream_daily_temp_scans' || args[0] === 'icecream_pre_loading_slips')) {
+  // Immediately broadcast license, daily scan counter, pre-loading slips, and terminal password changes across terminals
+  if (method === 'setKv' && args && (
+    args[0] === 'license_expires_at' ||
+    args[0] === 'icecream_daily_temp_scans' ||
+    args[0] === 'icecream_pre_loading_slips' ||
+    args[0] === 'terminal_1_password' ||
+    args[0] === 'terminal_2_password' ||
+    args[0] === 'terminal_3_password'
+  )) {
     return true;
   }
   // Ignore KV storage operations (settings/license timestamp checks) to prevent recursive event loops

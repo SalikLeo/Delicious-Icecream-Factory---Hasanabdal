@@ -4001,6 +4001,11 @@ const app = {
       return;
     }
 
+    if (data && data.method === 'setKv' && ['terminal_1_password', 'terminal_2_password', 'terminal_3_password'].includes(data.key)) {
+      this.syncTerminalPasswordFromKv(data.key);
+      return;
+    }
+
     if (data && (data.type === 'license-status' || data.method === 'setKv')) {
       this.checkLicenseStatus();
       return;
@@ -4083,14 +4088,59 @@ const app = {
     }, 150);
   },
 
-  promptRoleLogout() {
+  async syncTerminalPasswordFromKv(key) {
+    try {
+      if (window.api && window.api.getKv && key) {
+        const val = await window.api.getKv(key);
+        localStorage.setItem(key, val !== null && val !== undefined ? val : JSON.stringify(''));
+      }
+    } catch (e) {}
+  },
+
+  getTerminalPasswordKey(role) {
+    if (role === 'packing') return 'terminal_2_password';
+    if (role === 'car-loading' || role === 'sales') return 'terminal_3_password';
+    return 'terminal_1_password';
+  },
+
+  getTerminalDisplayName(role) {
+    if (role === 'packing') return 'Terminal 2 (Packing Station)';
+    if (role === 'car-loading' || role === 'sales') return 'Terminal 3 (Cars & Loading)';
+    return 'Terminal 1 (Main Server)';
+  },
+
+  async promptRoleLogout() {
     const role = (this.lanConfig && this.lanConfig.role) || 'main';
-    if (role !== 'main') {
-      this.verifyPassword({
-        title: 'Switch Role / Terminal Logout',
-        message: 'Enter Admin / Supervisor password to exit terminal role and switch PC:',
-        onVerified: () => {
-          this.openRoleModal();
+    const passKey = this.getTerminalPasswordKey(role);
+    let termPass = window.storage.get(passKey) || '';
+
+    // Always try fetching latest password from Main Server KV
+    try {
+      if (window.api && window.api.getKv) {
+        const raw = await window.api.getKv(passKey);
+        if (raw !== null && raw !== undefined) {
+          localStorage.setItem(passKey, raw);
+          try { termPass = JSON.parse(raw) || ''; } catch (e) { termPass = raw || ''; }
+        }
+      }
+    } catch (e) {}
+
+    if (termPass) {
+      const label = this.getTerminalDisplayName(role);
+      this.showPrompt({
+        title: `${label} — Password Required`,
+        message: `Enter <b>${label} Password</b> to switch terminal:`,
+        type: 'password',
+        confirmText: 'Verify & Switch',
+        onConfirm: (entered) => {
+          if (entered === termPass) {
+            this.openRoleModal();
+          } else {
+            this.showAlert({
+              title: 'Incorrect Password',
+              message: `Invalid password for <b>${label}</b>. Terminal switch denied.`
+            });
+          }
         }
       });
     } else {

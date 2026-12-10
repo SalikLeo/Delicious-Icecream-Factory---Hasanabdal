@@ -335,6 +335,24 @@ const Settings = {
               </div>
             </div>
 
+            <!-- Terminal Switch Passwords Card (Main Server Only) -->
+            <div class="bg-white rounded-xl shadow-xs border border-slate-200/80 overflow-hidden">
+              <div class="px-4 py-2.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+                <div>
+                  <h3 class="font-bold text-sm text-slate-700">Terminal Switch Passwords</h3>
+                </div>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  <i data-lucide="monitor-lock" class="w-3 h-3"></i> Multi-PC Control
+                </span>
+              </div>
+              <div class="p-3.5 space-y-2.5">
+                <p class="text-xs text-slate-500">Protect each terminal from unauthorized switching. Passwords sync instantly to all connected PCs and are only asked when clicking <b>Switch Role / Logout</b>.</p>
+                <div id="terminal-passwords-list" class="space-y-2">
+                  <!-- Populated by renderTerminalPasswordsSection() -->
+                </div>
+              </div>
+            </div>
+
             <!-- Online Cloud Backup & Multi-Device Restore Card (Supabase) -->
             <div class="bg-white rounded-xl shadow-xs border border-indigo-100 overflow-hidden">
               <div class="px-4 py-2.5 border-b border-indigo-50 bg-gradient-to-r from-indigo-50/80 to-white flex items-center justify-between">
@@ -681,6 +699,7 @@ const Settings = {
     }
 
     this.renderTabDropdown();
+    this.renderTerminalPasswordsSection();
 
     if (window.api && window.api.getBackupDirectory) {
       try {
@@ -872,6 +891,176 @@ const Settings = {
 
   promptApplyLicense() {
     return this.promptUpdateHosting();
+  },
+
+  renderTerminalPasswordsSection() {
+    const container = document.getElementById('terminal-passwords-list');
+    if (!container) return;
+
+    const terminals = [
+      { num: 1, key: 'terminal_1_password', title: 'Terminal 1 Password', sub: 'PC 1: Main Server' },
+      { num: 2, key: 'terminal_2_password', title: 'Terminal 2 Password', sub: 'PC 2: Packing Station' },
+      { num: 3, key: 'terminal_3_password', title: 'Terminal 3 Password', sub: 'PC 3: Cars & Loading' }
+    ];
+
+    container.innerHTML = terminals.map(t => {
+      const hasPass = !!(window.storage.get(t.key) || '');
+      return `
+        <div class="p-2.5 rounded-xl border border-slate-200/90 bg-slate-50/70 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-black text-slate-800">${t.title}</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase ${hasPass ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-slate-200 text-slate-600'}">
+                ${hasPass ? 'Protected' : 'Not Set'}
+              </span>
+            </div>
+            <div class="text-[10.5px] font-semibold text-slate-500">${t.sub}</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="Settings.openTerminalPasswordModal(${t.num})"
+                    class="px-2.5 py-1 rounded-lg ${hasPass ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300' : 'bg-indigo-600 hover:bg-indigo-500 text-white'} text-[11px] font-black cursor-pointer transition-all">
+              ${hasPass ? 'Reset Password' : 'Set Password'}
+            </button>
+            ${hasPass ? `
+              <button type="button" onclick="Settings.removeTerminalPassword(${t.num})"
+                      class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer transition-all"
+                      title="Remove Password">
+                Remove
+              </button>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+    if (window.lucide) lucide.createIcons({ root: container });
+  },
+
+  openTerminalPasswordModal(termNum) {
+    if (app.lanConfig && app.lanConfig.role !== 'main') {
+      return app.showAlert({ title: 'Main Server Only', message: 'Terminal passwords can only be managed from the Main Server.' });
+    }
+    const meta = {
+      1: { key: 'terminal_1_password', title: 'Terminal 1 Password (Main Server)' },
+      2: { key: 'terminal_2_password', title: 'Terminal 2 Password (Packing Station)' },
+      3: { key: 'terminal_3_password', title: 'Terminal 3 Password (Cars & Loading)' }
+    }[termNum];
+    if (!meta) return;
+
+    const existingPass = window.storage.get(meta.key) || '';
+    const hasExisting = !!existingPass;
+
+    let modalEl = document.getElementById('settings-term-pass-modal-wrap');
+    if (!modalEl) {
+      modalEl = document.createElement('div');
+      modalEl.id = 'settings-term-pass-modal-wrap';
+      document.body.appendChild(modalEl);
+    }
+
+    modalEl.innerHTML = `
+      <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[1400] p-4" onclick="if(event.target===this) document.getElementById('settings-term-pass-modal-wrap').innerHTML=''">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+          <div class="px-5 py-3.5 bg-slate-900 text-white flex justify-between items-center">
+            <div>
+              <h3 class="text-sm font-black">${hasExisting ? 'Reset' : 'Set'} ${meta.title}</h3>
+              <p class="text-[11px] text-slate-300">${hasExisting ? 'Enter previous password to set a new password.' : 'Protect this terminal from unauthorized switching.'}</p>
+            </div>
+            <button type="button" onclick="document.getElementById('settings-term-pass-modal-wrap').innerHTML=''" class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <form onsubmit="Settings.submitTerminalPassword(event, ${termNum})" class="p-5 space-y-3">
+            ${hasExisting ? `
+              <div>
+                <label class="block text-[10px] font-black uppercase text-slate-600 mb-1">Previous Password *</label>
+                <div class="relative">
+                  <input type="password" id="tp-prev-pass" required placeholder="Enter current password..." class="w-full px-3 py-2 pr-9 border border-slate-300 rounded-xl text-xs font-bold outline-none focus:border-indigo-500">
+                  <button type="button" onclick="Settings.togglePasswordVisibility('tp-prev-pass', this)" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700">
+                    <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+              </div>
+            ` : ''}
+            <div>
+              <label class="block text-[10px] font-black uppercase text-slate-600 mb-1">New Password *</label>
+              <div class="relative">
+                <input type="password" id="tp-new-pass" required placeholder="Enter new password..." class="w-full px-3 py-2 pr-9 border border-slate-300 rounded-xl text-xs font-bold outline-none focus:border-indigo-500">
+                <button type="button" onclick="Settings.togglePasswordVisibility('tp-new-pass', this)" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700">
+                  <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[10px] font-black uppercase text-slate-600 mb-1">Confirm New Password *</label>
+              <div class="relative">
+                <input type="password" id="tp-confirm-pass" required placeholder="Confirm new password..." class="w-full px-3 py-2 pr-9 border border-slate-300 rounded-xl text-xs font-bold outline-none focus:border-indigo-500">
+                <button type="button" onclick="Settings.togglePasswordVisibility('tp-confirm-pass', this)" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700">
+                  <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onclick="document.getElementById('settings-term-pass-modal-wrap').innerHTML=''" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer">Cancel</button>
+              <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black cursor-pointer shadow-sm">
+                ${hasExisting ? 'Reset Password' : 'Save Password'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    if (window.lucide) lucide.createIcons({ root: modalEl });
+    setTimeout(() => document.getElementById(hasExisting ? 'tp-prev-pass' : 'tp-new-pass')?.focus(), 40);
+  },
+
+  submitTerminalPassword(e, termNum) {
+    e.preventDefault();
+    if (app.lanConfig && app.lanConfig.role !== 'main') return;
+    const key = `terminal_${termNum}_password`;
+    const existingPass = window.storage.get(key) || '';
+    if (existingPass) {
+      const prev = document.getElementById('tp-prev-pass')?.value || '';
+      if (prev !== existingPass) {
+        return app.showAlert({ title: 'Incorrect Previous Password', message: 'The previous password you entered is incorrect.' });
+      }
+    }
+    const newPass = document.getElementById('tp-new-pass')?.value || '';
+    const confirmPass = document.getElementById('tp-confirm-pass')?.value || '';
+    if (!newPass) {
+      return app.showAlert({ title: 'Password Required', message: 'Please enter a new password.' });
+    }
+    if (newPass !== confirmPass) {
+      return app.showAlert({ title: 'Mismatch', message: 'New password and confirmation do not match.' });
+    }
+    window.storage.set(key, newPass);
+    const wrap = document.getElementById('settings-term-pass-modal-wrap');
+    if (wrap) wrap.innerHTML = '';
+    this.renderTerminalPasswordsSection();
+    app.showToast(`Terminal ${termNum} Password updated and synced to all terminals!`, 'success');
+  },
+
+  removeTerminalPassword(termNum) {
+    if (app.lanConfig && app.lanConfig.role !== 'main') {
+      return app.showAlert({ title: 'Main Server Only', message: 'Terminal passwords can only be managed from the Main Server.' });
+    }
+    const key = `terminal_${termNum}_password`;
+    const currentPass = window.storage.get(key) || '';
+    if (!currentPass) return;
+
+    app.showPrompt({
+      title: `Remove Terminal ${termNum} Password`,
+      message: `Enter current <b>Terminal ${termNum} Password</b> to disable protection:`,
+      type: 'password',
+      confirmText: 'Remove Password',
+      onConfirm: (entered) => {
+        if (entered === currentPass) {
+          window.storage.set(key, '');
+          this.renderTerminalPasswordsSection();
+          app.showToast(`Terminal ${termNum} Password removed and synced!`, 'info');
+        } else {
+          app.showAlert({ title: 'Incorrect Password', message: 'The password you entered is incorrect.' });
+        }
+      }
+    });
   },
 
   async removeActionPassword() {
@@ -1342,6 +1531,7 @@ const Settings = {
             buttonText: 'OK'
           });
           this.renderTabDropdown();
+    this.renderTerminalPasswordsSection();
         } else {
           app.showAlert({
             title: 'Error',

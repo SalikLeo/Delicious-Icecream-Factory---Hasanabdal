@@ -14,6 +14,7 @@ window.CarLoading = {
   sortOrder: 'asc', // 'asc' | 'desc'
   carInventories: {},
   expandedCarIds: new Set(),
+  selectedUnloadItems: {},
 
   async render(container) {
     this.container = container;
@@ -639,6 +640,16 @@ window.CarLoading = {
                               <span class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold text-[10px]">${loadedCartonsList.length} items (${carCtns > 0 && carShopers > 0 ? `${carCtns} ctns, ${carShopers} shopers` : (carShopers > 0 ? `${carShopers} shopers` : `${carCtns} ctns`)})</span>
                             </div>
                             <div class="flex items-center gap-2">
+                              ${(() => {
+                                const selSet = this.selectedUnloadItems && this.selectedUnloadItems[c.id];
+                                const selCount = selSet ? selSet.size : 0;
+                                return selCount > 0 ? `
+                                  <button type="button" onclick="CarLoading.unloadSelectedItems(${c.id})"
+                                          class="px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white font-black text-xs rounded-lg transition-all flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-95">
+                                    <i data-lucide="package-minus" class="w-3.5 h-3.5"></i> Unload Selected (${selCount})
+                                  </button>
+                                ` : '';
+                              })()}
                               <button onclick="CarLoading.startLoadingForCar(${c.id})" class="px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-lg transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer">
                                 <i data-lucide="plus" class="w-3.5 h-3.5"></i> Load More Cartons
                               </button>
@@ -657,6 +668,13 @@ window.CarLoading = {
                             <table class="w-full text-left text-xs border border-slate-200 rounded-lg overflow-hidden">
                               <thead class="bg-slate-50 text-[10px] font-black uppercase text-slate-500 border-b border-slate-200">
                                 <tr>
+                                  <th class="py-2 px-2 text-center w-9 border-r border-slate-200">
+                                    <input type="checkbox"
+                                           ${loadedCartonsList.length > 0 && this.selectedUnloadItems[c.id] && loadedCartonsList.every(x => this.selectedUnloadItems[c.id].has(Number(x.carton_id))) ? 'checked' : ''}
+                                           onchange="CarLoading.toggleSelectAllUnload(${c.id}, this.checked)"
+                                           class="w-3.5 h-3.5 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                                           title="Select All to Unload">
+                                  </th>
                                   <th class="py-2 px-2 text-center w-10 border-r border-slate-200 text-slate-600 font-black">#</th>
                                   <th class="py-2 px-3 border-r border-slate-200">Item</th>
                                   <th class="py-2 px-3 text-center border-r border-slate-200">Pack Size</th>
@@ -671,8 +689,14 @@ window.CarLoading = {
                                   const isShoper = it.package_type === 'shoper';
                                   const unitAbbr = isShoper ? 'shoper' : 'ctn';
                                   const unitsAbbr = isShoper ? 'shopers' : 'ctns';
+                                  const isChecked = this.selectedUnloadItems[c.id] && this.selectedUnloadItems[c.id].has(Number(it.carton_id));
                                   return `
-                                  <tr class="hover:bg-slate-50">
+                                  <tr class="${isChecked ? 'bg-rose-50/50' : 'hover:bg-slate-50'}">
+                                    <td class="py-1.5 px-2 text-center border-r border-slate-200">
+                                      <input type="checkbox" ${isChecked ? 'checked' : ''}
+                                             onchange="CarLoading.toggleUnloadItemSelection(${c.id}, ${it.carton_id}, this.checked)"
+                                             class="w-3.5 h-3.5 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer">
+                                    </td>
                                     <td class="py-1.5 px-2 text-center text-slate-600 font-bold border-r border-slate-200 text-xs">${itIdx + 1}</td>
                                     <td class="py-1.5 px-3 border-r border-slate-200 font-bold text-slate-900">
                                       <div class="flex items-center gap-1.5">
@@ -706,6 +730,7 @@ window.CarLoading = {
                               </tbody>
                               <tfoot class="bg-slate-100 font-black text-xs text-slate-900 border-t border-slate-200">
                                 <tr>
+                                  <td class="py-2 px-2 text-center text-slate-500 font-bold border-r border-slate-200"></td>
                                   <td class="py-2 px-2 text-center text-slate-500 font-bold border-r border-slate-200">-</td>
                                   <td class="py-2 px-3 border-r border-slate-200 text-slate-800 uppercase">Subtotal Inside Car</td>
                                   <td class="py-2 px-3 text-center border-r border-slate-200 text-slate-500 font-bold">-</td>
@@ -2064,6 +2089,59 @@ window.CarLoading = {
       console.error('Error saving vehicle:', err);
       app.showAlert({ title: 'Error', message: err.message || 'Failed to save vehicle.' });
     }
+  },
+
+  toggleUnloadItemSelection(carId, cartonId, isChecked) {
+    if (!this.selectedUnloadItems) this.selectedUnloadItems = {};
+    if (!this.selectedUnloadItems[carId]) this.selectedUnloadItems[carId] = new Set();
+    if (isChecked) this.selectedUnloadItems[carId].add(Number(cartonId));
+    else this.selectedUnloadItems[carId].delete(Number(cartonId));
+    this.renderUI();
+  },
+
+  toggleSelectAllUnload(carId, isChecked) {
+    if (!this.selectedUnloadItems) this.selectedUnloadItems = {};
+    if (isChecked) {
+      const inv = (this.carInventories[carId] || []).filter(i => (i.cartons_loaded || 0) > 0);
+      this.selectedUnloadItems[carId] = new Set(inv.map(i => Number(i.carton_id)));
+    } else {
+      this.selectedUnloadItems[carId] = new Set();
+    }
+    this.renderUI();
+  },
+
+  async unloadSelectedItems(carId) {
+    const selSet = this.selectedUnloadItems && this.selectedUnloadItems[carId];
+    if (!selSet || selSet.size === 0) return;
+    const inv = (this.carInventories[carId] || []).filter(i => (i.cartons_loaded || 0) > 0 && selSet.has(Number(i.carton_id)));
+    if (inv.length === 0) return;
+
+    const car = (this.cars || []).find(c => Number(c.id) === Number(carId));
+    const totalUnits = inv.reduce((s, it) => s + (Number(it.cartons_loaded) || 0), 0);
+
+    app.showConfirm({
+      title: 'Unload Selected Items to Stock?',
+      message: `Move <b>${inv.length} items (${totalUnits} units)</b> from <b>${car ? car.car_number : 'Vehicle'}</b> back to Factory Stock?`,
+      confirmText: 'Unload All Selected',
+      confirmColor: 'red',
+      onConfirm: async () => {
+        app.showLoading?.();
+        try {
+          for (const it of inv) {
+            await window.api.unloadCarStock({
+              car_id: Number(carId),
+              carton_id: Number(it.carton_id),
+              cartons_to_unload: Number(it.cartons_loaded)
+            });
+          }
+          this.selectedUnloadItems[carId] = new Set();
+          app.showToast(`Unloaded ${inv.length} items (${totalUnits} units) back to Factory Stock!`, 'success');
+          await this.loadData();
+        } finally {
+          app.hideLoading?.();
+        }
+      }
+    });
   },
 
   async openUnloadModal(cartonId, carId = null) {

@@ -2563,7 +2563,100 @@ window.CartonPacking = {
     }, 'deleting packing batch');
   },
 
+  printPackingHistoryReport() {
+    const batches = this.getFilteredBatches();
+    if (batches.length === 0) {
+      return app.showAlert({ title: 'No Data to Print', message: 'No packing history batches match the selected filters.' });
+    }
+
+    const settings = app.settings || {};
+    const company = settings.company_name || 'Delicious Superstar Foods';
+    const batchMap = new Map();
+    const groupedEntries = [];
+    batches.forEach(b => {
+      const key = this.getPackingEventKey(b);
+      if (batchMap.has(key)) {
+        batchMap.get(key).items.push(b);
+      } else {
+        const grp = { key, items: [b] };
+        batchMap.set(key, grp);
+        groupedEntries.push(grp);
+      }
+    });
+
+    const totalBatches = groupedEntries.length;
+    const totalUnits = batches.reduce((s, b) => s + (Number(b.cartons_packed) || 0), 0);
+    const totalCtns = batches.filter(b => (b.package_type || 'carton') !== 'shoper').reduce((s, b) => s + (Number(b.cartons_packed) || 0), 0);
+    const totalShopers = batches.filter(b => b.package_type === 'shoper').reduce((s, b) => s + (Number(b.cartons_packed) || 0), 0);
+    const totalPcs = batches.reduce((s, b) => s + (Number(b.total_pieces_consumed) || 0), 0);
+    const totalCost = batches.reduce((s, b) => s + (Number(b.total_cost) || 0), 0);
+    const periodText = this.periodType === 'all' ? 'All Time' : `${this.periodType.toUpperCase()} (${this.selectedDate || ''})`;
+
+    const rowsHtml = groupedEntries.map((grp, idx) => {
+      const sortedItems = [...grp.items].sort((a, b) => {
+        if ((a.packing_number || '').toUpperCase() === grp.key) return -1;
+        if ((b.packing_number || '').toUpperCase() === grp.key) return 1;
+        return (a.id || 0) - (b.id || 0);
+      });
+      const lead = sortedItems[0];
+      const grpUnits = sortedItems.reduce((s, x) => s + (Number(x.cartons_packed) || 0), 0);
+      const grpCost = sortedItems.reduce((s, x) => s + (Number(x.total_cost) || 0), 0);
+      const cleanMat = (lead.raw_materials_summary || '')
+        .replace(/^\[Batch of \d+ items\]\s*/i, '')
+        .replace(/^\[Shared Batch\s+PCK-[A-Z0-9-]+\]\s*/i, '');
+      const itemsLabel = sortedItems.length > 1
+        ? sortedItems.map(x => `${x.cartons_packed} ${x.item_name}`).join(', ')
+        : `${lead.item_name} (${(lead.package_type || 'carton').toUpperCase()})`;
+
+      return `
+        <tr>
+          <td style="border: 1px solid #000; padding: 3px 5px; font-size: 8.5px; color: #000;">${idx + 1}</td>
+          <td style="border: 1px solid #000; padding: 3px 5px; font-size: 8.5px; font-weight: 700; color: #000; white-space: nowrap;">${lead.packing_number}</td>
+          <td style="border: 1px solid #000; padding: 3px 5px; font-size: 8px; color: #000; white-space: nowrap;">${app.formatDateTime(lead.date, lead.created_at)}</td>
+          <td style="border: 1px solid #000; padding: 3px 5px; font-size: 8.5px; font-weight: 600; color: #000;">${itemsLabel}</td>
+          <td style="border: 1px solid #000; padding: 3px 5px; text-align: right; font-size: 8.5px; font-weight: 700; color: #000; white-space: nowrap;">+${grpUnits} units</td>
+          <td style="border: 1px solid #000; padding: 3px 5px; font-size: 8px; color: #000;">${cleanMat || '-'}</td>
+          <td style="border: 1px solid #000; padding: 3px 5px; text-align: right; font-size: 8.5px; font-weight: 700; color: #000; white-space: nowrap;">Rs. ${Math.round(grpCost).toLocaleString()}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const html = `
+      <div class="receipt-a5" style="width: 100%; max-width: 148mm; margin: 0 auto; padding: 4px 4px 0 4px; font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #000; box-sizing: border-box;">
+        <div style="text-align: center; border-bottom: 2px solid #000; padding-bottom: 5px; margin-bottom: 6px;">
+          <h1 style="font-size: 16px; font-weight: 700; text-transform: uppercase; margin: 0; color: #000;">${company}</h1>
+          <p style="font-size: 9px; color: #000; margin: 2px 0 0 0; font-weight: 600;">Period: ${periodText} | Printed: ${app.formatDateTime(new Date())}</p>
+        </div>
+        <div style="border: 1.5px solid #000; color: #000; background: #fff; text-align: center; padding: 3px 10px; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin: 4px 0 6px 0;">
+          PACKING HISTORY REPORT (${totalBatches} ${totalBatches === 1 ? 'BATCH' : 'BATCHES'})
+        </div>
+        <table class="a5-table" style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 8.5px; margin-top: 4px; margin-bottom: 6px; background: #fff;">
+          <thead>
+            <tr>
+              <th style="border: 1px solid #000; padding: 4px 5px; text-align: left; font-size: 8px; text-transform: uppercase; color: #000;">#</th>
+              <th style="border: 1px solid #000; padding: 4px 5px; text-align: left; font-size: 8px; text-transform: uppercase; color: #000;">Batch #</th>
+              <th style="border: 1px solid #000; padding: 4px 5px; text-align: left; font-size: 8px; text-transform: uppercase; color: #000;">Date</th>
+              <th style="border: 1px solid #000; padding: 4px 5px; text-align: left; font-size: 8px; text-transform: uppercase; color: #000;">Items</th>
+              <th style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-size: 8px; text-transform: uppercase; color: #000;">Packed</th>
+              <th style="border: 1px solid #000; padding: 4px 5px; text-align: left; font-size: 8px; text-transform: uppercase; color: #000;">Materials Used</th>
+              <th style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-size: 8px; text-transform: uppercase; color: #000;">Total Cost</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+        <div style="margin-top: 6px; display: flex; justify-content: space-between; align-items: center; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; padding: 5px 8px; font-size: 9px; font-weight: 700; color: #000;">
+          <span>Packed: +${totalUnits} units (${totalCtns} ctns, ${totalShopers} shopers) | Pcs: -${totalPcs}</span>
+          <span>Total Cost: Rs. ${Math.round(totalCost).toLocaleString()}</span>
+        </div>
+      </div>
+    `;
+    app.showA5Preview(html, `Packing History Report (${periodText}) (A5)`);
+  },
+
   printReport() {
+    if (this.activeTab === 'history') {
+      return this.printPackingHistoryReport();
+    }
     const settings = app.settings || {};
     const company = settings.company_name || 'Ice Cream Factory';
     const date = new Date().toLocaleDateString('en-GB');

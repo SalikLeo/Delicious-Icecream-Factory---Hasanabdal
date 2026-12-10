@@ -2679,7 +2679,7 @@ window.CartonPacking = {
         </div>
 
         <div style="border: 1.5px solid #000; color: #000; background: #fff; text-align: center; padding: 3px 10px; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin: 4px 0 6px 0;">
-          STAGE 3: PACKED STOCK (CARTONS &amp; SHOPERS) REPORT
+          STAGE 2: PACKED STOCK (CARTONS &amp; SHOPERS) REPORT
         </div>
 
         <table class="a5-table" style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 8.5px; margin-top: 4px; margin-bottom: 6px; background: #fff;">

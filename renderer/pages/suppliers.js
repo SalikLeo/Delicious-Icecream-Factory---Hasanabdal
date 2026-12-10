@@ -1326,10 +1326,10 @@ window.Suppliers = {
           <td style="border: 1px solid #000; padding: 4px 5px; font-size: 8px; color: #000; white-space: nowrap;">${app.formatDateTime(e.date, e.created_at)}</td>
           <td style="border: 1px solid #000; padding: 4px 5px; font-weight: 700; font-size: 8.5px; color: #000;">${e.invoice_no || `REF-${e.id}`}</td>
           <td style="border: 1px solid #000; padding: 4px 5px; font-size: 8.5px; color: #000;">${isOpening ? 'Starting Balance' : (isPurchase ? 'Purchase' : 'Payment')} • ${e.summary_name || e.notes || ''}</td>
-          <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-weight: 600; font-size: 8.5px; color: #000;">${debit > 0 ? `Rs. ${Math.round(debit).toLocaleString()}` : '-'}</td>
-          <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-weight: 600; font-size: 8.5px; color: #000;">${credit > 0 ? `Rs. ${Math.round(credit).toLocaleString()}` : '-'}</td>
+          <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-weight: 600; font-size: 8.5px; color: #000;">${debit > 0 ? Math.round(debit).toLocaleString() : '-'}</td>
+          <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-weight: 600; font-size: 8.5px; color: #000;">${credit > 0 ? Math.round(credit).toLocaleString() : '-'}</td>
           <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-weight: 700; font-size: 8.5px; color: #000;">
-            Rs. ${Math.round(e._runningBalance || 0).toLocaleString()}
+            ${Math.round(e._runningBalance || 0).toLocaleString()}
           </td>
         </tr>
       `;
@@ -1374,10 +1374,10 @@ window.Suppliers = {
           <tfoot>
             <tr style="background: #fff; font-weight: 800; border-top: 2px solid #000; color: #000;">
               <td colspan="4" style="border: 1px solid #000; padding: 4.5px 5px; text-align: right; text-transform: uppercase; font-size: 8.5px;">GRAND TOTALS:</td>
-              <td style="border: 1px solid #000; padding: 4.5px 5px; text-align: right; font-size: 9px;">Rs. ${Math.round(totalPurchased).toLocaleString()}</td>
-              <td style="border: 1px solid #000; padding: 4.5px 5px; text-align: right; font-size: 9px;">Rs. ${Math.round(totalPaid).toLocaleString()}</td>
+              <td style="border: 1px solid #000; padding: 4.5px 5px; text-align: right; font-size: 9px;">${Math.round(totalPurchased).toLocaleString()}</td>
+              <td style="border: 1px solid #000; padding: 4.5px 5px; text-align: right; font-size: 9px;">${Math.round(totalPaid).toLocaleString()}</td>
               <td style="border: 1px solid #000; padding: 4.5px 5px; text-align: right; font-size: 9px;">
-                Rs. ${Math.round(Math.abs(Number(s.amount) || 0)).toLocaleString()}
+                ${Math.round(Math.abs(Number(s.amount) || 0)).toLocaleString()}
               </td>
             </tr>
           </tfoot>

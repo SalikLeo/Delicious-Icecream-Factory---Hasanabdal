@@ -1048,7 +1048,7 @@ const Settings = {
 
     app.showPrompt({
       title: `Remove Terminal ${termNum} Password`,
-      message: `Enter current <b>Terminal ${termNum} Password</b> to disable protection:`,
+      message: `Enter current Terminal ${termNum} Password to disable protection:`,
       type: 'password',
       confirmText: 'Remove Password',
       onConfirm: (entered) => {

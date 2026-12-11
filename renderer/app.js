@@ -4129,7 +4129,7 @@ const app = {
       const label = this.getTerminalDisplayName(role);
       this.showPrompt({
         title: `${label} — Password Required`,
-        message: `Enter <b>${label} Password</b> to switch terminal:`,
+        message: `Enter ${label} Password to switch terminal:`,
         type: 'password',
         confirmText: 'Verify & Switch',
         onConfirm: (entered) => {

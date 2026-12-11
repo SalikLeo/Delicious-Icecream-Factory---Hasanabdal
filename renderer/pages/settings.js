@@ -157,7 +157,7 @@ const Settings = {
                     <i data-lucide="network" class="w-3.5 h-3.5"></i>
                   </div>
                   <div>
-                    <h3 class="font-bold text-sm text-slate-800">Local LAN Sync (3 PCs)</h3>
+                    <h3 class="font-bold text-sm text-slate-800">Connected Systems (3 PCs)</h3>
                   </div>
                 </div>
                 <span id="set-lan-role-badge" class="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1">

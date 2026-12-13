@@ -695,7 +695,6 @@ window.ShopSales = {
                     <th class="bg-amber-100 py-2 px-3 border-r border-amber-200 text-amber-950 font-black">Item Description</th>
                     <th class="bg-amber-100 py-2 px-2 w-28 text-center border-r border-amber-200 text-amber-950 font-black">Qty</th>
                     <th class="bg-amber-100 py-2 px-2 w-28 text-right border-r border-amber-200 text-amber-950 font-black">Rate (Rs.)</th>
-                    <th class="bg-amber-100 py-2 px-2 w-32 text-center border-r border-amber-200 text-amber-950 font-black">Discount</th>
                     <th class="bg-amber-100 py-2 px-3 w-28 text-right border-r border-amber-200 text-amber-950 font-black">Line Total</th>
                     <th class="bg-amber-100 py-2 px-2 w-16 text-center text-amber-950 font-black">Action</th>
                   </tr>
@@ -1381,25 +1380,6 @@ window.ShopSales = {
                      onkeydown="ShopSales.handleCartKeyDown(event, ${idx}, 'price')"
                      oninput="ShopSales.updateCartPrice(${idx}, this.value)"
                      class="w-20 bg-white/60 focus:bg-amber-100 border border-slate-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-200 text-right font-black text-slate-900 text-xs outline-none transition-all tabular-nums py-0.5 px-1 rounded shadow-2xs">
-            </div>
-          </td>
-
-          <!-- Item Discount (RS. / %) -->
-          <td class="py-1 px-2 border-r border-slate-200">
-            <div class="flex items-center gap-1 justify-center">
-              <div class="flex p-0.5 shrink-0 gap-0.5">
-                <button type="button" onclick="ShopSales.toggleItemDiscountType(${idx}, 'flat')" class="px-1 py-0.5 text-[9px] font-black rounded ${item.discountType === 'flat' ? 'bg-slate-900 text-white' : 'text-slate-500 hover:text-slate-900 bg-slate-100'}">RS.</button>
-                <button type="button" onclick="ShopSales.toggleItemDiscountType(${idx}, 'percent')" class="px-1 py-0.5 text-[9px] font-black rounded ${item.discountType === 'percent' ? 'bg-slate-900 text-white' : 'text-slate-500 hover:text-slate-900 bg-slate-100'}">%</button>
-              </div>
-              <input type="number" 
-                     id="cart-discount-input-${idx}"
-                     value="${item.discount || ''}"
-                     placeholder="0"
-                     min="0"
-                     step="any"
-                     onkeydown="ShopSales.handleCartKeyDown(event, ${idx}, 'discount')"
-                     oninput="ShopSales.updateItemDiscount(${idx}, this.value)"
-                     class="w-14 bg-white/60 focus:bg-amber-100 border border-slate-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-200 text-right font-black text-slate-900 text-xs outline-none transition-all tabular-nums py-0.5 px-1 rounded shadow-2xs">
             </div>
           </td>
 
@@ -3311,7 +3291,6 @@ window.ShopSales = {
                 <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: ${it._retQty > 0 ? '800' : '500'}; font-size: 9.5px; color: #000;">${it._retQty}</td>
                 <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 700; font-size: 9.5px; color: #000;">${it._delivQty}</td>
                 <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-size: 9.5px; color: #000;">Rs. ${it.carton_price}</td>
-                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9px; color: #000; font-weight: ${it.discount ? '700' : '400'};">${discText}</td>
                 <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-weight: 800; font-size: 9.5px; color: #000;">Rs. ${Math.round(it._lineTotal).toLocaleString()}</td>
               </tr>
             `;
@@ -3348,7 +3327,6 @@ window.ShopSales = {
                     <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 800; font-size: 9.5px; color: #000;">${r.qty}</td>
                     <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 700; font-size: 9.5px; color: #000;">0</td>
                     <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-size: 9.5px; color: #000;">${price ? `Rs. ${price}` : '—'}</td>
-                    <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9px; color: #000;">—</td>
                     <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-weight: 800; font-size: 9.5px; color: #000;">Rs. 0</td>
                   </tr>
                 `;
@@ -3371,7 +3349,6 @@ window.ShopSales = {
                   <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 32px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Ret.</th>
                   <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 36px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Deliv.</th>
                   <th style="border: 1px solid #000; padding: 5px 5px; text-align: right; width: 54px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Rate</th>
-                  <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 52px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Discount</th>
                   <th style="border: 1px solid #000; padding: 5px 5px; text-align: right; width: 66px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Total</th>
                 </tr>
               </thead>

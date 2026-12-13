@@ -1986,7 +1986,7 @@ const app = {
 
     const rect = paper.getBoundingClientRect();
     const width = Math.ceil(paper.scrollWidth || rect.width || 580);
-    const height = Math.ceil(paper.scrollHeight || rect.height || 800);
+    const height = Math.ceil((paper.scrollHeight || rect.height || 800) + 40);
     const scale = 3;
     const computedStyle = window.getComputedStyle(paper);
 
@@ -2019,17 +2019,20 @@ const app = {
       const a4Width = 1754;
       const a4Height = 2480;
       const margin = 80;
-      const drawWidth = a4Width - margin * 2;
-      const drawHeight = Math.round((height / width) * drawWidth);
-      const finalHeight = Math.max(a4Height, drawHeight + margin * 2);
+      const maxDrawW = a4Width - margin * 2;
+      const maxDrawH = a4Height - margin * 2;
+      const fitScale = Math.min(maxDrawW / width, maxDrawH / height);
+      const drawWidth = Math.round(width * fitScale);
+      const drawHeight = Math.round(height * fitScale);
+      const drawX = Math.round((a4Width - drawWidth) / 2);
 
       const canvas = document.createElement('canvas');
       canvas.width = a4Width;
-      canvas.height = finalHeight;
+      canvas.height = a4Height;
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, margin, margin, drawWidth, drawHeight);
+      ctx.drawImage(img, drawX, margin, drawWidth, drawHeight);
 
       const pngUrl = canvas.toDataURL('image/png', 1.0);
       const a = document.createElement('a');

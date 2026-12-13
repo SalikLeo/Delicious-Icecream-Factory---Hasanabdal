@@ -3338,7 +3338,7 @@ window.CarLoading = {
                         <td class="py-2.5 px-3 border-r border-slate-200">
                           <div class="flex items-center justify-center gap-1">
                             <button type="button" onclick="CarLoading.adjustLoadNowQty(${it.carton_id}, -1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 font-black text-slate-700 cursor-pointer">-</button>
-                            <input type="number" min="0" max="${it.factory_stock}" value="${it.loaded_qty}"
+                            <input type="number" min="0" max="${it.factory_stock}" value="${it.loaded_qty || ''}" placeholder="0"
                                    onchange="CarLoading.setLoadNowQty(${it.carton_id}, this.value)"
                                    class="w-16 text-center py-1 border border-slate-300 rounded-lg font-black text-slate-900 outline-none focus:border-emerald-500">
                             <button type="button" onclick="CarLoading.adjustLoadNowQty(${it.carton_id}, 1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 font-black text-slate-700 cursor-pointer">+</button>

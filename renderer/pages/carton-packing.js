@@ -3239,6 +3239,10 @@ window.CartonPacking = {
       if (keepFocus) {
         const inp = modalWrap.querySelector('#daily-scan-input');
         if (inp) inp.focus();
+        setTimeout(() => {
+          const inp2 = document.getElementById('daily-scan-input');
+          if (inp2 && document.activeElement !== inp2) inp2.focus();
+        }, 25);
       }
       return;
     }
@@ -4059,7 +4063,7 @@ if (!window._cartonPackingScanListenerAttached) {
     }
 
     if (e.key && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      if (now - _lastKeyTime > 250) {
+      if (now - _lastKeyTime > 400) {
         _scanBuffer = '';
       }
       _scanBuffer += e.key;

@@ -2007,14 +2007,20 @@ const app = {
         img.src = url;
       });
 
+      const a4Width = 1754;
+      const a4Height = 2480;
+      const margin = 80;
+      const drawWidth = a4Width - margin * 2;
+      const drawHeight = Math.round((height / width) * drawWidth);
+      const finalHeight = Math.max(a4Height, drawHeight + margin * 2);
+
       const canvas = document.createElement('canvas');
-      canvas.width = width * scale;
-      canvas.height = height * scale;
+      canvas.width = a4Width;
+      canvas.height = finalHeight;
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.scale(scale, scale);
-      ctx.drawImage(img, 0, 0, width, height);
+      ctx.drawImage(img, margin, margin, drawWidth, drawHeight);
 
       const pngUrl = canvas.toDataURL('image/png', 1.0);
       const a = document.createElement('a');

@@ -3262,7 +3262,7 @@ window.ShopSales = {
                   _newQty: newQty,
                   _totalQty: displayOrderQty,
                   _retQty: 0,
-                  _delivQty: newDeliv,
+                  _delivQty: netDeliv,
                   _lineTotal: newTotal,
                   _rawRetQty: 0
                 });

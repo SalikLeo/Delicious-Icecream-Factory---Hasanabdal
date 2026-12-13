@@ -1976,6 +1976,62 @@ const app = {
     if (window.lucide) lucide.createIcons();
   },
 
+  async downloadPreviewImage() {
+    const paper = document.getElementById('preview-paper');
+    const titleEl = document.getElementById('preview-title');
+    if (!paper) return;
+
+    const rawTitle = (titleEl ? titleEl.textContent : 'receipt') || 'receipt';
+    const fileName = rawTitle.replace(/[^a-z0-9\-_]+/gi, '_').replace(/^_+|_+$/g, '') + '.png';
+
+    const rect = paper.getBoundingClientRect();
+    const width = Math.ceil(paper.scrollWidth || rect.width || 580);
+    const height = Math.ceil(paper.scrollHeight || rect.height || 800);
+    const scale = 3;
+
+    const wrapper = document.createElement('div');
+    wrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
+    wrapper.style.cssText = `width:${width}px;height:${height}px;background:#ffffff;padding:20px;box-sizing:border-box;font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#000000;`;
+    wrapper.innerHTML = paper.innerHTML;
+
+    const xhtml = new XMLSerializer().serializeToString(wrapper);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%">${xhtml}</foreignObject></svg>`;
+    const svgBlob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+
+    try {
+      const img = new Image();
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = url;
+      });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width * scale;
+      canvas.height = height * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.scale(scale, scale);
+      ctx.drawImage(img, 0, 0, width, height);
+
+      const pngUrl = canvas.toDataURL('image/png', 1.0);
+      const a = document.createElement('a');
+      a.href = pngUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      this.showToast?.('Receipt image downloaded!', 'success');
+    } catch (err) {
+      console.error('Failed to export receipt image:', err);
+      this.showToast?.('Could not export receipt image.', 'error');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  },
+
   async printA5Document(htmlContent, title = 'Document') {
     const printContainer = document.getElementById('receipt-print');
     if (!printContainer) return;

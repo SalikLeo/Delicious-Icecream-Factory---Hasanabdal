@@ -3234,9 +3234,10 @@ window.CartonPacking = {
     this.updateScanBadge();
     const modalWrap = document.getElementById('modal-scan-content-wrap');
     if (modalWrap) {
+      const wasFocused = document.activeElement && document.activeElement.id === 'daily-scan-input';
       modalWrap.innerHTML = this.renderDailyScansView();
       if (window.lucide) lucide.createIcons({ root: modalWrap });
-      if (keepFocus) {
+      if (keepFocus || wasFocused) {
         const inp = modalWrap.querySelector('#daily-scan-input');
         if (inp) inp.focus();
         setTimeout(() => {

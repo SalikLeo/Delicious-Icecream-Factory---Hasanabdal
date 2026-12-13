@@ -3245,6 +3245,7 @@ window.ShopSales = {
               const remQty = (Number(remRet?.qty) || 0) + (Number(remStay?.qty) || 0);
               const displayRetQty = retQty + remQty;
               const displayOrderQty = netDeliv + displayRetQty;
+              const isFromCar = Boolean(it.from_car) || Number(it.car_stock) > 0 || (Array.isArray(this.selectedCarInventory) && this.selectedCarInventory.some(c => Number(c.carton_id) === Number(it.carton_id) && Number(c.quantity) > 0));
 
               return `
               <tr>
@@ -3252,6 +3253,7 @@ window.ShopSales = {
                 <td style="border: 1px solid #000; padding: 4px 5px; font-size: 9.5px; color: #000;">
                   <span style="font-weight: 800; color: #000;">${it.carton_name}</span>
                   <span style="font-size: 7.5px; font-weight: 700; text-transform: uppercase; border: 1px solid #000; background: #fff; padding: 0.5px 3px; margin-left: 3px; color: #000;">${isShoper ? 'Shoper' : 'Carton'}</span>
+                  ${isFromCar ? `<span style="font-size: 7.5px; font-weight: 800; text-transform: uppercase; border: 1px solid #000; background: #fff; padding: 0.5px 3px; margin-left: 3px; color: #000;">A</span>` : ''}
                   ${retQty > 0 ? `<span style="font-size: 9.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">(Ret: ${retQty} ${unitsAbbr} ${it.return_destination === 'car' ? 'kept in car' : 'sent to stock'})</span>` : ''}
                   ${remRet ? `<span style="font-size: 9.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">(Remaining: ${remRet.qty} ${unitsAbbr} returned to stock)</span>` : ''}
                   ${remStay ? `<span style="font-size: 9.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">(Remaining: ${remStay.qty} ${unitsAbbr} stayed in car)</span>` : ''}

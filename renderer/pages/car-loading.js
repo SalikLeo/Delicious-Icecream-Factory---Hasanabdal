@@ -2127,16 +2127,20 @@ window.CarLoading = {
       onConfirm: async () => {
         app.showLoading?.();
         try {
-          for (const it of inv) {
-            await window.api.unloadCarStock({
-              car_id: Number(carId),
+          const res = await window.api.unloadCarStock({
+            car_id: Number(carId),
+            items: inv.map(it => ({
               carton_id: Number(it.carton_id),
               cartons_to_unload: Number(it.cartons_loaded)
-            });
+            }))
+          });
+          if (res && res.success) {
+            this.selectedUnloadItems[carId] = new Set();
+            app.showToast(`Unloaded ${inv.length} items (${totalUnits} units) in one slip (${res.unloadNo || 'UNLOAD'})!`, 'success');
+            await this.loadData();
+          } else {
+            app.showAlert({ title: 'Unload Error', message: res?.error || 'Failed to unload selected items.' });
           }
-          this.selectedUnloadItems[carId] = new Set();
-          app.showToast(`Unloaded ${inv.length} items (${totalUnits} units) back to Factory Stock!`, 'success');
-          await this.loadData();
         } finally {
           app.hideLoading?.();
         }

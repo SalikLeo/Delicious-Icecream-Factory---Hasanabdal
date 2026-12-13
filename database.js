@@ -6602,18 +6602,26 @@ function loadCarStock(data) {
 function unloadCarStock(data) {
   try {
     const carId = Number(data.car_id);
-    const cartonId = Number(data.carton_id);
-    const qty = Math.max(1, parseInt(data.cartons_to_unload) || 1);
-
     const car = db.prepare('SELECT * FROM cars WHERE id = ?').get(carId);
     if (!car) return { success: false, error: 'Vehicle not found' };
 
-    const pc = db.prepare('SELECT * FROM packed_cartons WHERE id = ?').get(cartonId);
-    if (!pc) return { success: false, error: 'Carton product not found' };
+    const rawItems = Array.isArray(data.items) && data.items.length > 0
+      ? data.items
+      : [{ carton_id: data.carton_id, cartons_to_unload: data.cartons_to_unload }];
 
-    const inv = db.prepare('SELECT * FROM car_inventory WHERE car_id = ? AND carton_id = ?').get(carId, cartonId);
-    if (!inv || (inv.cartons_loaded || 0) < qty) {
-      return { success: false, error: `Cannot unload ${qty} cartons. Vehicle only has ${inv ? inv.cartons_loaded : 0} cartons loaded.` };
+    const resolvedItems = [];
+    let totalUnloaded = 0;
+    for (const it of rawItems) {
+      const cartonId = Number(it.carton_id);
+      const qty = Math.max(1, parseInt(it.cartons_to_unload) || 1);
+      const pc = db.prepare('SELECT * FROM packed_cartons WHERE id = ?').get(cartonId);
+      if (!pc) return { success: false, error: 'Carton product not found' };
+      const inv = db.prepare('SELECT * FROM car_inventory WHERE car_id = ? AND carton_id = ?').get(carId, cartonId);
+      if (!inv || (inv.cartons_loaded || 0) < qty) {
+        return { success: false, error: `Cannot unload ${qty} of ${pc.carton_name}. Vehicle only has ${inv ? inv.cartons_loaded : 0} loaded.` };
+      }
+      resolvedItems.push({ cartonId, qty, pc, inv });
+      totalUnloaded += qty;
     }
 
     const rawDate = data.date || getLocalDateString();
@@ -6626,40 +6634,48 @@ function unloadCarStock(data) {
       unloadNo = `UNLOAD-${todayStr}-${String(countToday).padStart(3, '0')}`;
     }
 
+    const defaultNotes = resolvedItems.length === 1
+      ? `Moved ${resolvedItems[0].qty} ctns of ${resolvedItems[0].pc.carton_name} back to factory stock`
+      : `Moved ${resolvedItems.length} items (${totalUnloaded} units) back to factory stock: ${resolvedItems.map(x => `${x.pc.carton_name} (${x.qty})`).join(', ')}`;
+
+    let batchId;
     const tx = db.transaction(() => {
-      // 1. Deduct from car inventory
-      db.prepare(`
-        UPDATE car_inventory 
-        SET cartons_loaded = MAX(0, cartons_loaded - ?), updated_at = CURRENT_TIMESTAMP 
-        WHERE car_id = ? AND carton_id = ?
-      `).run(qty, carId, cartonId);
-
-      // 2. Add back to packed_cartons factory warehouse stock
-      db.prepare('UPDATE packed_cartons SET factory_carton_stock = factory_carton_stock + ? WHERE id = ?')
-        .run(qty, cartonId);
-
-      // 3. Log unloading batch for audit trail
       const batchRes = db.prepare(`
         INSERT INTO car_loading_batches (dispatch_no, car_id, date, total_cartons, notes)
         VALUES (?, ?, ?, ?, ?)
-      `).run(unloadNo, carId, date, -qty, data.notes || `Moved ${qty} ctns of ${pc.carton_name} back to factory stock`);
+      `).run(unloadNo, carId, date, -totalUnloaded, data.notes || defaultNotes);
+      batchId = batchRes.lastInsertRowid;
 
-      db.prepare(`
-        INSERT INTO car_loading_items (dispatch_id, carton_id, carton_name, pieces_per_carton, cartons_loaded, sale_price)
-        VALUES (?, ?, ?, ?, ?, ?)
-      `).run(batchRes.lastInsertRowid, pc.id, pc.carton_name, pc.pieces_per_carton, -qty, pc.carton_sale_price);
+      for (const { cartonId, qty, pc } of resolvedItems) {
+        db.prepare(`
+          UPDATE car_inventory 
+          SET cartons_loaded = MAX(0, cartons_loaded - ?), updated_at = CURRENT_TIMESTAMP 
+          WHERE car_id = ? AND carton_id = ?
+        `).run(qty, carId, cartonId);
+
+        db.prepare('UPDATE packed_cartons SET factory_carton_stock = factory_carton_stock + ? WHERE id = ?')
+          .run(qty, cartonId);
+
+        db.prepare(`
+          INSERT INTO car_loading_items (dispatch_id, carton_id, carton_name, pieces_per_carton, cartons_loaded, sale_price)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).run(batchId, pc.id, pc.carton_name, pc.pieces_per_carton, -qty, pc.carton_sale_price);
+      }
     });
 
     tx();
-    return { 
-      success: true, 
-      carId, 
-      cartonId, 
-      qty, 
-      carton_name: pc.carton_name, 
+    const first = resolvedItems[0];
+    return {
+      success: true,
+      batchId,
+      unloadNo,
+      carId,
+      cartonId: first.cartonId,
+      qty: totalUnloaded,
+      carton_name: first.pc.carton_name,
       car_number: car.car_number,
-      new_car_stock: Math.max(0, inv.cartons_loaded - qty),
-      new_warehouse_stock: (pc.factory_carton_stock || 0) + qty
+      new_car_stock: Math.max(0, first.inv.cartons_loaded - first.qty),
+      new_warehouse_stock: (first.pc.factory_carton_stock || 0) + first.qty
     };
   } catch (err) {
     console.error('Error in unloadCarStock:', err);

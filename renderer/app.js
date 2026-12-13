@@ -10,48 +10,74 @@ const app = {
     if (this._amountCommaHelperInit) return;
     this._amountCommaHelperInit = true;
 
-    const pill = document.createElement('div');
-    pill.id = 'global-amount-comma-pill';
-    pill.style.cssText = 'position:fixed;z-index:99999;pointer-events:none;background:#0f172a;color:#ffffff;font-size:11px;font-weight:800;padding:3px 8px;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,0.18);display:none;white-space:nowrap;font-variant-numeric:tabular-nums;';
-    document.body.appendChild(pill);
+    const nativeValueDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    const formatWithCommas = (val) => {
+      const str = String(val ?? '').replace(/,/g, '').trim();
+      if (!str || str === '-') return str;
+      const parts = str.split('.');
+      const intPart = parts[0];
+      if (!/^-?\d+$/.test(intPart)) return str;
+      const formattedInt = Number(intPart).toLocaleString('en-IN');
+      return parts.length > 1 ? `${formattedInt}.${parts[1]}` : formattedInt;
+    };
+
+    Object.defineProperty(HTMLInputElement.prototype, 'value', {
+      configurable: true,
+      get() {
+        const raw = nativeValueDesc.get.call(this);
+        if (this.dataset && this.dataset.isCommaAmount === '1') {
+          return raw.replace(/,/g, '');
+        }
+        return raw;
+      },
+      set(val) {
+        if (this.dataset && this.dataset.isCommaAmount === '1') {
+          nativeValueDesc.set.call(this, formatWithCommas(val));
+        } else {
+          nativeValueDesc.set.call(this, val);
+        }
+      }
+    });
 
     const isAmountInput = (el) => {
-      if (!el || el.tagName !== 'INPUT' || el.type !== 'number') return false;
+      if (!el || el.tagName !== 'INPUT') return false;
+      if (el.dataset && el.dataset.isCommaAmount === '1') return true;
+      if (el.type !== 'number') return false;
       const id = (el.id || '').toLowerCase();
-      const cls = (el.className || '').toLowerCase();
-      const ph = (el.placeholder || '').toLowerCase();
       if (id.includes('qty') || id.includes('count') || id.includes('pack') || id.includes('piece')) return false;
       return true;
     };
 
-    const updatePill = (el) => {
-      if (!isAmountInput(el)) {
-        pill.style.display = 'none';
-        return;
+    const upgradeInput = (el) => {
+      if (!isAmountInput(el)) return;
+      if (!el.dataset.isCommaAmount) {
+        el.dataset.isCommaAmount = '1';
+        const current = nativeValueDesc.get.call(el);
+        el.type = 'text';
+        el.setAttribute('inputmode', 'decimal');
+        if (current) {
+          nativeValueDesc.set.call(el, formatWithCommas(current));
+        }
       }
-      const raw = (el.value || '').trim();
-      const num = Number(raw);
-      if (!raw || !Number.isFinite(num) || Math.abs(num) < 1000) {
-        pill.style.display = 'none';
-        return;
-      }
-      pill.textContent = num.toLocaleString('en-IN');
-      const rect = el.getBoundingClientRect();
-      pill.style.display = 'block';
-      const pillRect = pill.getBoundingClientRect();
-      const top = rect.top > pillRect.height + 8 ? rect.top - pillRect.height - 6 : rect.bottom + 6;
-      const left = Math.min(window.innerWidth - pillRect.width - 8, Math.max(8, rect.left));
-      pill.style.top = `${top}px`;
-      pill.style.left = `${left}px`;
     };
 
-    document.addEventListener('focusin', (e) => updatePill(e.target), true);
-    document.addEventListener('input', (e) => updatePill(e.target), true);
-    document.addEventListener('focusout', () => {
-      pill.style.display = 'none';
-    }, true);
-    window.addEventListener('scroll', () => {
-      if (document.activeElement) updatePill(document.activeElement);
+    document.addEventListener('focusin', (e) => upgradeInput(e.target), true);
+    document.addEventListener('input', (e) => {
+      const el = e.target;
+      if (!isAmountInput(el)) return;
+      upgradeInput(el);
+      const rawDisplay = nativeValueDesc.get.call(el);
+      const cleaned = rawDisplay.replace(/[^0-9.\-]/g, '');
+      const formatted = formatWithCommas(cleaned);
+      if (rawDisplay !== formatted) {
+        const pos = el.selectionStart || formatted.length;
+        const diff = formatted.length - rawDisplay.length;
+        nativeValueDesc.set.call(el, formatted);
+        try {
+          const newPos = Math.max(0, pos + diff);
+          el.setSelectionRange(newPos, newPos);
+        } catch (_) {}
+      }
     }, true);
   },
 

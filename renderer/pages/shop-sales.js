@@ -1353,6 +1353,7 @@ window.ShopSales = {
           <!-- Qty Input with Unit Badge & Strict Max Stock Clamping -->
           <td class="py-1 px-2 text-center border-r border-slate-200">
             <div class="inline-flex items-center justify-center gap-1">
+              <button type="button" onclick="const inp=document.getElementById('cart-qty-input-${idx}'); const nv=Math.max(1,(parseInt(inp.value,10)||1)-1); inp.value=nv; ShopSales.updateCartQty(${idx}, nv, inp);" class="w-5 h-6 flex items-center justify-center rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-black text-xs cursor-pointer transition-colors">-</button>
               <input type="number" 
                      id="cart-qty-input-${idx}"
                      value="${item.quantity}"
@@ -1362,7 +1363,8 @@ window.ShopSales = {
                      onkeydown="ShopSales.handleCartKeyDown(event, ${idx}, 'qty')"
                      oninput="ShopSales.updateCartQty(${idx}, this.value, this)"
                      onblur="ShopSales.onCartQtyBlur(${idx}, this)"
-                     class="w-14 bg-white/60 focus:bg-amber-100 border border-slate-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-200 text-center font-black text-slate-900 text-xs outline-none transition-all tabular-nums py-0.5 px-1 rounded shadow-2xs">
+                     class="w-12 bg-white/60 focus:bg-amber-100 border border-slate-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-200 text-center font-black text-slate-900 text-xs outline-none transition-all tabular-nums py-0.5 px-1 rounded shadow-2xs">
+              <button type="button" onclick="const inp=document.getElementById('cart-qty-input-${idx}'); const nv=(parseInt(inp.value,10)||0)+1; inp.value=nv; ShopSales.updateCartQty(${idx}, nv, inp);" class="w-5 h-6 flex items-center justify-center rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-black text-xs cursor-pointer transition-colors">+</button>
               <span class="w-12 text-left text-[10px] font-bold text-slate-400 uppercase tracking-tight truncate shrink-0">${item.package_type === 'shoper' ? 'SHOPER' : 'CTN'}</span>
             </div>
           </td>

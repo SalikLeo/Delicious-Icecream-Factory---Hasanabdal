@@ -2649,7 +2649,9 @@ window.CarLoading = {
                 <th style="border: 1px solid #000; padding: 5px 4px; text-align: right; width: 58px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Change</th>
                 <th style="border: 1px solid #000; padding: 5px 4px; text-align: right; width: 48px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">${batch._isPreLoadPreview ? 'Loaded' : 'Total'}</th>
               ` : `
-                <th style="border: 1px solid #000; padding: 5px 5px; text-align: right; width: 65px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Loaded</th>
+                <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 38px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Prev.</th>
+                <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 38px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">New</th>
+                <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 42px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Total</th>
               `}
               <th style="border: 1px solid #000; padding: 5px 4px; text-align: right; width: 48px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Rate</th>
               <th style="border: 1px solid #000; padding: 5px 5px; text-align: right; width: 58px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">${editChanges ? 'Amount' : 'Total'}</th>
@@ -2683,8 +2685,13 @@ window.CarLoading = {
               `;
             }).join('') : (batch.items || []).map((it, idx) => {
               const isShoper = (it.package_type || '').toLowerCase() === 'shoper' || (it.carton_name && it.carton_name.toLowerCase().includes('shoper'));
-              const unitAbbr = isShoper ? 'shopers' : 'ctns';
               const packSpec = isShoper ? `${it.pieces_per_carton} pcs/shoper` : `${it.pieces_per_carton} pcs`;
+              const carObj = (this.cars || []).find(c => Number(c.id) === Number(batch.car_id));
+              const carInv = (carObj && Array.isArray(carObj.inventory)) ? carObj.inventory : [];
+              const invMatch = carInv.find(x => Number(x.carton_id) === Number(it.carton_id));
+              const prevQty = it.prev_qty !== undefined ? Number(it.prev_qty) : (invMatch ? (Number(invMatch.cartons_loaded) || 0) : 0);
+              const newQty = Number(it.cartons_loaded) || 0;
+              const totalQty = prevQty + newQty;
               return `
               <tr>
                 <td style="border: 1px solid #000; padding: 4px 4px; font-size: 8px; color: #000;">${idx + 1}</td>
@@ -2692,7 +2699,9 @@ window.CarLoading = {
                   ${it.carton_name} ${isShoper ? '<span style="font-size: 7.5px; border: 1px solid #000; padding: 0.5px 3px; border-radius: 3px; font-weight: 800; margin-left: 3px;">SHOPER</span>' : ''}
                 </td>
                 <td style="border: 1px solid #000; padding: 4px 5px; text-align: center; font-size: 8px; color: #000;">${packSpec}</td>
-                <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-weight: 700; font-size: 8.5px; color: #000;">${it.cartons_loaded} ${unitAbbr}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 8.5px; color: #000;">${prevQty}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 700; font-size: 8.5px; color: #000;">${newQty}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 800; font-size: 8.5px; color: #000;">${totalQty}</td>
                 <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-size: 8.5px; color: #000;">Rs. ${it.sale_price}</td>
                 <td style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-weight: 800; font-size: 8.5px; color: #000;">Rs. ${Math.round(it.cartons_loaded * (it.sale_price || 0)).toLocaleString()}</td>
               </tr>

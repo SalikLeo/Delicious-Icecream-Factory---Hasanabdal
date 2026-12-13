@@ -3198,12 +3198,9 @@ window.ShopSales = {
           </div>
         </div>
 
-        <!-- Itemized Table(s) -->
+        <!-- Itemized Table -->
         ${(() => {
-          const prevCarItems = [];
-          const newAddedItems = [];
-
-          items.forEach((it) => {
+          const rowsHtml = items.map((it, idx) => {
             const carMatch = Array.isArray(this.carInventory)
               ? this.carInventory.find(c => Number(c.carton_id) === Number(it.carton_id))
               : null;
@@ -3218,59 +3215,12 @@ window.ShopSales = {
             const displayRetQty = retQty + remQty;
             const displayOrderQty = netDeliv + displayRetQty;
 
-            if (carStock > 0) {
-              const prevQty = Math.min(carStock, displayOrderQty);
-              const prevDeliv = Math.min(carStock, netDeliv);
-              const prevTotal = Math.round((Number(it.line_total) || 0) * (netDeliv > 0 ? (prevDeliv / netDeliv) : 0));
-              prevCarItems.push({
-                ...it,
-                _orderQty: prevQty,
-                _retQty: displayRetQty,
-                _delivQty: prevDeliv,
-                _lineTotal: prevTotal,
-                _remRet: remRet,
-                _remStay: remStay,
-                _rawRetQty: retQty
-              });
+            const prevQty = carStock > 0 ? Math.min(carStock, displayOrderQty) : 0;
+            const newQty = Math.max(0, displayOrderQty - carStock);
 
-              if (displayOrderQty > carStock) {
-                const newQty = displayOrderQty - carStock;
-                const newDeliv = Math.max(0, netDeliv - prevDeliv);
-                const newTotal = Math.round((Number(it.line_total) || 0) - prevTotal);
-                newAddedItems.push({
-                  ...it,
-                  _newQty: newQty,
-                  _totalQty: displayOrderQty,
-                  _retQty: 0,
-                  _delivQty: netDeliv,
-                  _lineTotal: newTotal,
-                  _rawRetQty: 0
-                });
-              }
-            } else {
-              newAddedItems.push({
-                ...it,
-                _newQty: displayOrderQty,
-                _totalQty: displayOrderQty,
-                _retQty: displayRetQty,
-                _delivQty: netDeliv,
-                _lineTotal: Number(it.line_total) || 0,
-                _remRet: remRet,
-                _remStay: remStay,
-                _rawRetQty: retQty
-              });
-            }
-          });
-
-          const renderRow = (it, idx, isNewTable) => {
             const isShoper = it.package_type === 'shoper' || (it.carton_name && it.carton_name.toLowerCase().includes('shoper'));
             const unitAbbr = isShoper ? 'shoper' : 'ctn';
             const unitsAbbr = isShoper ? 'shopers' : 'ctns';
-            const discText = (() => {
-              if (!it.discount || parseFloat(it.discount) === 0) return '—';
-              if (it.discountType === 'percent') return `${it.discount}%`;
-              return `Rs. ${it.discount}`;
-            })();
 
             return `
               <tr>
@@ -3278,23 +3228,21 @@ window.ShopSales = {
                 <td style="border: 1px solid #000; padding: 4px 5px; font-size: 9.5px; color: #000;">
                   <span style="font-weight: 800; color: #000;">${it.carton_name}</span>
                   <span style="font-size: 7.5px; font-weight: 700; text-transform: uppercase; border: 1px solid #000; background: #fff; padding: 0.5px 3px; margin-left: 3px; color: #000;">${isShoper ? 'Shoper' : 'Carton'}</span>
-                  ${it._rawRetQty > 0 ? `<span style="font-size: 9.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">(Ret: ${it._rawRetQty} ${unitsAbbr} ${it.return_destination === 'car' ? 'kept in car' : 'sent to stock'})</span>` : ''}
-                  ${it._remRet ? `<span style="font-size: 9.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">(Remaining: ${it._remRet.qty} ${unitsAbbr} returned to stock)</span>` : ''}
-                  ${it._remStay ? `<span style="font-size: 9.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">(Remaining: ${it._remStay.qty} ${unitsAbbr} stayed in car)</span>` : ''}
+                  ${retQty > 0 ? `<span style="font-size: 9.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">(Ret: ${retQty} ${unitsAbbr} ${it.return_destination === 'car' ? 'kept in car' : 'sent to stock'})</span>` : ''}
+                  ${remRet ? `<span style="font-size: 9.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">(Remaining: ${remRet.qty} ${unitsAbbr} returned to stock)</span>` : ''}
+                  ${remStay ? `<span style="font-size: 9.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">(Remaining: ${remStay.qty} ${unitsAbbr} stayed in car)</span>` : ''}
                 </td>
                 <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9px; color: #000;">${it.pieces_per_carton || 1} pcs/${unitAbbr}</td>
-                ${isNewTable
-                  ? `<td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9.5px; color: #000;">${it._newQty}</td>
-                     <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 800; font-size: 9.5px; color: #000;">${it._totalQty}</td>`
-                  : `<td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9.5px; color: #000;">${it._orderQty}</td>`
-                }
-                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: ${it._retQty > 0 ? '800' : '500'}; font-size: 9.5px; color: #000;">${it._retQty}</td>
-                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 700; font-size: 9.5px; color: #000;">${it._delivQty}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9.5px; color: #000;">${prevQty}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9.5px; color: #000;">${newQty}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 800; font-size: 9.5px; color: #000;">${displayOrderQty}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: ${displayRetQty > 0 ? '800' : '500'}; font-size: 9.5px; color: #000;">${displayRetQty}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 700; font-size: 9.5px; color: #000;">${netDeliv}</td>
                 <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-size: 9.5px; color: #000;">Rs. ${it.carton_price}</td>
-                <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-weight: 800; font-size: 9.5px; color: #000;">Rs. ${Math.round(it._lineTotal).toLocaleString()}</td>
+                <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-weight: 800; font-size: 9.5px; color: #000;">Rs. ${Math.round(it.line_total).toLocaleString()}</td>
               </tr>
             `;
-          };
+          }).join('');
 
           const extraRemainsHtml = (() => {
             const soldIds = new Set(items.map(x => Number(x.carton_id)));
@@ -3324,6 +3272,8 @@ window.ShopSales = {
                     </td>
                     <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9px; color: #000;">${pcs} pcs/${unitAbbr}</td>
                     <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9.5px; color: #000;">${r.loaded || r.qty}</td>
+                    <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9.5px; color: #000;">0</td>
+                    <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 800; font-size: 9.5px; color: #000;">${r.loaded || r.qty}</td>
                     <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 800; font-size: 9.5px; color: #000;">${r.qty}</td>
                     <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 700; font-size: 9.5px; color: #000;">0</td>
                     <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-size: 9.5px; color: #000;">${price ? `Rs. ${price}` : '—'}</td>
@@ -3333,40 +3283,28 @@ window.ShopSales = {
               }).join('');
           })();
 
-          const buildTableHtml = (title, rows, isNewTable, extraRows = '') => `
-            ${title ? `<div style="font-size: 8.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px; margin-bottom: 2px; color: #000;">${title}</div>` : ''}
-            <table class="a5-table" style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 9.5px; margin-top: 2px; margin-bottom: 6px; background: #fff;">
+          return `
+            <table class="a5-table" style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 9.5px; margin-top: 4px; margin-bottom: 8px; background: #fff;">
               <thead>
                 <tr style="background: #fff; border-bottom: 1.5px solid #000;">
                   <th style="border: 1px solid #000; padding: 5px 4px; text-align: left; width: 20px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">#</th>
                   <th style="border: 1px solid #000; padding: 5px 5px; text-align: left; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Item Description / Flavor</th>
                   <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 52px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Pack</th>
-                  ${isNewTable
-                    ? `<th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 32px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">New</th>
-                       <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 34px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Total</th>`
-                    : `<th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 36px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Order</th>`
-                  }
-                  <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 32px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Ret.</th>
-                  <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 36px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Deliv.</th>
-                  <th style="border: 1px solid #000; padding: 5px 5px; text-align: right; width: 54px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Rate</th>
-                  <th style="border: 1px solid #000; padding: 5px 5px; text-align: right; width: 66px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Total</th>
+                  <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 32px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Prev.</th>
+                  <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 30px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">New</th>
+                  <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 34px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Total</th>
+                  <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 30px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Ret.</th>
+                  <th style="border: 1px solid #000; padding: 5px 4px; text-align: center; width: 34px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Deliv.</th>
+                  <th style="border: 1px solid #000; padding: 5px 5px; text-align: right; width: 52px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Rate</th>
+                  <th style="border: 1px solid #000; padding: 5px 5px; text-align: right; width: 64px; font-weight: 800; font-size: 8px; text-transform: uppercase; color: #000;">Total</th>
                 </tr>
               </thead>
               <tbody>
-                ${rows.map((it, idx) => renderRow(it, idx, isNewTable)).join('')}
-                ${extraRows}
+                ${rowsHtml}
+                ${extraRemainsHtml}
               </tbody>
             </table>
           `;
-
-          if (prevCarItems.length > 0 && newAddedItems.length > 0) {
-            return buildTableHtml('Previous Car Items', prevCarItems, false, extraRemainsHtml) +
-                   buildTableHtml('New Added Items', newAddedItems, true);
-          }
-          if (prevCarItems.length > 0) {
-            return buildTableHtml('Previous Car Items', prevCarItems, false, extraRemainsHtml);
-          }
-          return buildTableHtml('', newAddedItems, false, extraRemainsHtml);
         })()}
 
         <!-- Summary & Settlement Box (50 / 50) -->

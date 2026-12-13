@@ -2752,9 +2752,28 @@ window.CartonPacking = {
       const company = settings.company_name || 'Delicious Superstar Foods';
       const address = settings.address || 'Hasan Abdal';
       const phone = settings.phone || '0315-6795995';
+
+      const eventKey = typeof this.getPackingEventKey === 'function' ? this.getPackingEventKey(batch) : null;
+      const relatedBatches = (eventKey && Array.isArray(this.batches))
+        ? this.batches.filter(b => this.getPackingEventKey(b) === eventKey)
+        : [];
+      const eventBatches = relatedBatches.length > 0 ? relatedBatches : [batch];
+      const isMultiItem = eventBatches.length > 1;
+
       const isShoper = (batch.package_type || 'carton') === 'shoper';
       const unitLabel = isShoper ? 'Shoper' : 'Carton';
       const unitsLabel = isShoper ? 'Shopers' : 'Cartons';
+
+      const totalCost = eventBatches.reduce((sum, b) => sum + (Number(b.total_cost) || 0), 0);
+      const totalCartons = eventBatches.reduce((sum, b) => sum + ((b.package_type || 'carton') === 'carton' ? (Number(b.cartons_packed) || 0) : 0), 0);
+      const totalShopers = eventBatches.reduce((sum, b) => sum + ((b.package_type || 'carton') === 'shoper' ? (Number(b.cartons_packed) || 0) : 0), 0);
+      const totalUnits = totalCartons + totalShopers;
+      const packedSummaryParts = [];
+      if (totalCartons > 0) packedSummaryParts.push(`${totalCartons} ctns`);
+      if (totalShopers > 0) packedSummaryParts.push(`${totalShopers} shopers`);
+      const packedSummaryText = isMultiItem
+        ? `+${totalUnits} Units${packedSummaryParts.length ? ` (${packedSummaryParts.join(', ')})` : ''}`
+        : `+${batch.cartons_packed} ${unitsLabel}`;
 
       // Build structured list of raw materials
       let materialsList = [];
@@ -2814,13 +2833,15 @@ window.CartonPacking = {
           <div class="a5-meta-box" style="display: flex; justify-content: space-between; font-size: 10px; margin-bottom: 7px; padding: 7px 11px; background: #fff; border: 1.5px solid #000; color: #000; line-height: 1.55;">
             <div>
               <div><strong>Packing Batch #:</strong> ${batch.packing_number}</div>
-              <div><strong>Packaged Product:</strong> <strong>${batch.item_name} (${unitLabel})</strong></div>
-              <div><strong>Total Packed:</strong> <strong>+${batch.cartons_packed} ${unitsLabel}</strong></div>
+              <div><strong>Packaged Product:</strong> <strong>${isMultiItem ? `${eventBatches.length} Items` : `${batch.item_name} (${unitLabel})`}</strong></div>
+              <div><strong>Total Packed:</strong> <strong>${packedSummaryText}</strong></div>
             </div>
             <div style="text-align: right;">
               <div><strong>Packing Date:</strong> ${app.formatDateTime(batch.date, batch.created_at)}</div>
-              <div><strong>Cost Per ${unitLabel}:</strong> Rs. ${batch.carton_cost}</div>
-              <div><strong>Total Pack Cost:</strong> <strong>Rs. ${Math.round(batch.total_cost).toLocaleString()}</strong></div>
+              ${isMultiItem
+                ? `<div><strong>Items Count:</strong> ${eventBatches.length} Items</div>`
+                : `<div><strong>Cost Per ${unitLabel}:</strong> Rs. ${batch.carton_cost}</div>`}
+              <div><strong>Total Pack Cost:</strong> <strong>Rs. ${Math.round(totalCost).toLocaleString()}</strong></div>
             </div>
           </div>
 
@@ -2836,18 +2857,24 @@ window.CartonPacking = {
               </tr>
             </thead>
             <tbody>
+              ${eventBatches.map(b => {
+                const bIsShoper = (b.package_type || 'carton') === 'shoper';
+                const bUnitLabel = bIsShoper ? 'Shoper' : 'Carton';
+                const bUnitsLabel = bIsShoper ? 'Shopers' : 'Cartons';
+                return `
               <tr>
-                <td style="border: 1px solid #000; padding: 5px 6px; font-weight: 500; font-size: 8.5px; color: #000;">${batch.item_name}</td>
-                <td style="border: 1px solid #000; padding: 5px 6px; text-align: center; font-size: 8.5px; color: #000;">${unitLabel} (${batch.pieces_per_carton} pcs/${unitLabel.toLowerCase()})</td>
-                <td style="border: 1px solid #000; padding: 5px 6px; text-align: right; font-weight: 500; font-size: 8.5px; color: #000;">${batch.cartons_packed} ${unitsLabel}</td>
-                <td style="border: 1px solid #000; padding: 5px 6px; text-align: right; font-size: 8.5px; color: #000;">Rs. ${batch.carton_cost}</td>
-                <td style="border: 1px solid #000; padding: 5px 6px; text-align: right; font-weight: 500; font-size: 8.5px; color: #000;">Rs. ${batch.carton_sale_price}</td>
-              </tr>
+                <td style="border: 1px solid #000; padding: 5px 6px; font-weight: 500; font-size: 8.5px; color: #000;">${b.item_name}</td>
+                <td style="border: 1px solid #000; padding: 5px 6px; text-align: center; font-size: 8.5px; color: #000;">${bUnitLabel} (${b.pieces_per_carton} pcs/${bUnitLabel.toLowerCase()})</td>
+                <td style="border: 1px solid #000; padding: 5px 6px; text-align: right; font-weight: 500; font-size: 8.5px; color: #000;">${b.cartons_packed} ${bUnitsLabel}</td>
+                <td style="border: 1px solid #000; padding: 5px 6px; text-align: right; font-size: 8.5px; color: #000;">Rs. ${b.carton_cost}</td>
+                <td style="border: 1px solid #000; padding: 5px 6px; text-align: right; font-weight: 500; font-size: 8.5px; color: #000;">Rs. ${b.carton_sale_price}</td>
+              </tr>`;
+              }).join('')}
             </tbody>
             <tfoot>
               <tr style="background: #fff; font-weight: 700; border-top: 1.5px solid #000; color: #000;">
                 <td colspan="3" style="border: 1px solid #000; padding: 4px 6px; text-align: right; text-transform: uppercase; font-size: 8.5px;">Total Stock Manufacturing Value:</td>
-                <td colspan="2" style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-size: 8.5px;">Rs. ${Math.round(batch.total_cost).toLocaleString()}</td>
+                <td colspan="2" style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-size: 8.5px;">Rs. ${Math.round(totalCost).toLocaleString()}</td>
               </tr>
             </tfoot>
           </table>

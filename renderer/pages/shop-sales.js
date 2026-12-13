@@ -3242,7 +3242,9 @@ window.ShopSales = {
               const netDeliv = Math.max(0, grossDeliv - retQty);
               const remRet = (delivery.remaining_car_returned || []).find(r => Number(r.carton_id) === Number(it.carton_id));
               const remStay = (delivery.remaining_car_stayed || []).find(r => Number(r.carton_id) === Number(it.carton_id));
-              const displayRetQty = retQty + (Number(remRet?.qty) || 0) + (Number(remStay?.qty) || 0);
+              const remQty = (Number(remRet?.qty) || 0) + (Number(remStay?.qty) || 0);
+              const displayRetQty = retQty + remQty;
+              const displayOrderQty = netDeliv + displayRetQty;
 
               return `
               <tr>
@@ -3255,7 +3257,7 @@ window.ShopSales = {
                   ${remStay ? `<span style="font-size: 9.5px; font-weight: 700; color: #000; display: block; margin-top: 1px;">(Remaining: ${remStay.qty} ${unitsAbbr} stayed in car)</span>` : ''}
                 </td>
                 <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9px; color: #000;">${it.pieces_per_carton || 1} pcs/${unitAbbr}</td>
-                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9.5px; color: #000;">${orderedQty}</td>
+                <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-size: 9.5px; color: #000;">${displayOrderQty}</td>
                 <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: ${displayRetQty > 0 ? '800' : '500'}; font-size: 9.5px; color: #000;">${displayRetQty}</td>
                 <td style="border: 1px solid #000; padding: 4px 4px; text-align: center; font-weight: 700; font-size: 9.5px; color: #000;">${netDeliv}</td>
                 <td style="border: 1px solid #000; padding: 4px 5px; text-align: right; font-size: 9.5px; color: #000;">Rs. ${it.carton_price}</td>

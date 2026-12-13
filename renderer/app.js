@@ -6,7 +6,57 @@ const app = {
   saleMode: 'retail',
   showLanAddress: false,
 
+  initAmountCommaHelper() {
+    if (this._amountCommaHelperInit) return;
+    this._amountCommaHelperInit = true;
+
+    const pill = document.createElement('div');
+    pill.id = 'global-amount-comma-pill';
+    pill.style.cssText = 'position:fixed;z-index:99999;pointer-events:none;background:#0f172a;color:#ffffff;font-size:11px;font-weight:800;padding:3px 8px;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,0.18);display:none;white-space:nowrap;font-variant-numeric:tabular-nums;';
+    document.body.appendChild(pill);
+
+    const isAmountInput = (el) => {
+      if (!el || el.tagName !== 'INPUT' || el.type !== 'number') return false;
+      const id = (el.id || '').toLowerCase();
+      const cls = (el.className || '').toLowerCase();
+      const ph = (el.placeholder || '').toLowerCase();
+      if (id.includes('qty') || id.includes('count') || id.includes('pack') || id.includes('piece')) return false;
+      return true;
+    };
+
+    const updatePill = (el) => {
+      if (!isAmountInput(el)) {
+        pill.style.display = 'none';
+        return;
+      }
+      const raw = (el.value || '').trim();
+      const num = Number(raw);
+      if (!raw || !Number.isFinite(num) || Math.abs(num) < 1000) {
+        pill.style.display = 'none';
+        return;
+      }
+      pill.textContent = num.toLocaleString('en-IN');
+      const rect = el.getBoundingClientRect();
+      pill.style.display = 'block';
+      const pillRect = pill.getBoundingClientRect();
+      const top = rect.top > pillRect.height + 8 ? rect.top - pillRect.height - 6 : rect.bottom + 6;
+      const left = Math.min(window.innerWidth - pillRect.width - 8, Math.max(8, rect.left));
+      pill.style.top = `${top}px`;
+      pill.style.left = `${left}px`;
+    };
+
+    document.addEventListener('focusin', (e) => updatePill(e.target), true);
+    document.addEventListener('input', (e) => updatePill(e.target), true);
+    document.addEventListener('focusout', () => {
+      pill.style.display = 'none';
+    }, true);
+    window.addEventListener('scroll', () => {
+      if (document.activeElement) updatePill(document.activeElement);
+    }, true);
+  },
+
   async init() {
+    this.initAmountCommaHelper();
     // 1. Immediately apply terminal role and UI restrictions first
     try {
       await this.initTerminalRole();

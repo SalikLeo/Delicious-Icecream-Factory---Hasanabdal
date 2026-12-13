@@ -1990,10 +1990,19 @@ const app = {
     const scale = 3;
     const computedStyle = window.getComputedStyle(paper);
 
+    if (!this._cachedFontsCss) {
+      try {
+        const res = await fetch('styles/fonts.css');
+        this._cachedFontsCss = await res.text();
+      } catch (e) {
+        this._cachedFontsCss = '';
+      }
+    }
+
     const wrapper = document.createElement('div');
     wrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
     wrapper.style.cssText = `width:${width}px;height:${height}px;background:#ffffff;padding:${computedStyle.padding};box-sizing:border-box;font-family:${computedStyle.fontFamily};color:#000000;`;
-    wrapper.innerHTML = paper.innerHTML;
+    wrapper.innerHTML = (this._cachedFontsCss ? `<style>${this._cachedFontsCss}</style>` : '') + paper.innerHTML;
 
     const xhtml = new XMLSerializer().serializeToString(wrapper);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%">${xhtml}</foreignObject></svg>`;

@@ -3342,6 +3342,7 @@ window.CarLoading = {
                                    onchange="CarLoading.setLoadNowQty(${it.carton_id}, this.value)"
                                    class="w-16 text-center py-1 border border-slate-300 rounded-lg font-black text-slate-900 outline-none focus:border-emerald-500">
                             <button type="button" onclick="CarLoading.adjustLoadNowQty(${it.carton_id}, 1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 font-black text-slate-700 cursor-pointer">+</button>
+                            ${it.planned_qty > 0 ? `<button type="button" onclick="CarLoading.setLoadNowQty(${it.carton_id}, ${it.planned_qty})" class="px-2 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-black cursor-pointer" title="Load full planned quantity (${it.planned_qty})">All</button>` : ''}
                           </div>
                         </td>
                         <td class="py-2.5 px-3 text-center">${statusHtml}</td>

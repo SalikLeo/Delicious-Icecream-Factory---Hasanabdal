@@ -1986,7 +1986,7 @@ const app = {
 
     const rect = paper.getBoundingClientRect();
     const width = Math.ceil(paper.scrollWidth || rect.width || 580);
-    const height = Math.ceil((paper.scrollHeight || rect.height || 800) + 40);
+    const height = Math.ceil((paper.scrollHeight || rect.height || 800) + 160);
     const scale = 3;
     const computedStyle = window.getComputedStyle(paper);
 
@@ -2001,7 +2001,7 @@ const app = {
 
     const wrapper = document.createElement('div');
     wrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
-    wrapper.style.cssText = `width:${width}px;height:${height}px;background:#ffffff;padding:${computedStyle.padding};box-sizing:border-box;font-family:${computedStyle.fontFamily};color:#000000;`;
+    wrapper.style.cssText = `width:${width}px;height:auto;background:#ffffff;padding:${computedStyle.padding};box-sizing:border-box;font-family:${computedStyle.fontFamily};color:#000000;`;
     wrapper.innerHTML = (this._cachedFontsCss ? `<style>${this._cachedFontsCss}</style>` : '') + paper.innerHTML;
 
     const xhtml = new XMLSerializer().serializeToString(wrapper);

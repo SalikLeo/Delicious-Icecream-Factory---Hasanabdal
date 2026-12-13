@@ -2686,11 +2686,11 @@ window.CarLoading = {
             }).join('') : (batch.items || []).map((it, idx) => {
               const isShoper = (it.package_type || '').toLowerCase() === 'shoper' || (it.carton_name && it.carton_name.toLowerCase().includes('shoper'));
               const packSpec = isShoper ? `${it.pieces_per_carton} pcs/shoper` : `${it.pieces_per_carton} pcs`;
-              const carObj = (this.cars || []).find(c => Number(c.id) === Number(batch.car_id));
-              const carInv = (carObj && Array.isArray(carObj.inventory)) ? carObj.inventory : [];
+              const carInv = (this.carInventories && Array.isArray(this.carInventories[batch.car_id])) ? this.carInventories[batch.car_id] : [];
               const invMatch = carInv.find(x => Number(x.carton_id) === Number(it.carton_id));
-              const prevQty = it.prev_qty !== undefined ? Number(it.prev_qty) : (invMatch ? (Number(invMatch.cartons_loaded) || 0) : 0);
+              const currentInCar = invMatch ? (Number(invMatch.cartons_loaded) || 0) : 0;
               const newQty = Number(it.cartons_loaded) || 0;
+              const prevQty = it.prev_qty !== undefined ? Number(it.prev_qty) : Math.max(0, currentInCar - newQty);
               const totalQty = prevQty + newQty;
               return `
               <tr>

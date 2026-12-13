@@ -1996,8 +1996,7 @@ const app = {
 
     const xhtml = new XMLSerializer().serializeToString(wrapper);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%">${xhtml}</foreignObject></svg>`;
-    const svgBlob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(svgBlob);
+    const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 
     try {
       const img = new Image();
@@ -2027,8 +2026,6 @@ const app = {
     } catch (err) {
       console.error('Failed to export receipt image:', err);
       this.showToast?.('Could not export receipt image.', 'error');
-    } finally {
-      URL.revokeObjectURL(url);
     }
   },
 

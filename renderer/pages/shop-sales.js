@@ -3245,7 +3245,7 @@ window.ShopSales = {
               const remQty = (Number(remRet?.qty) || 0) + (Number(remStay?.qty) || 0);
               const displayRetQty = retQty + remQty;
               const displayOrderQty = netDeliv + displayRetQty;
-              const isFromCar = Boolean(it.from_car) || Number(it.car_stock) > 0 || (Array.isArray(this.selectedCarInventory) && this.selectedCarInventory.some(c => Number(c.carton_id) === Number(it.carton_id) && Number(c.quantity) > 0));
+              const isFromCar = Boolean(it.from_car) || Number(it.car_stock) > 0 || (Array.isArray(this.carInventory) && this.carInventory.some(c => Number(c.carton_id) === Number(it.carton_id) && (Number(c.cartons_loaded) || 0) > 0));
 
               return `
               <tr>

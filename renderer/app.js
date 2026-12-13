@@ -1988,10 +1988,11 @@ const app = {
     const width = Math.ceil(paper.scrollWidth || rect.width || 580);
     const height = Math.ceil(paper.scrollHeight || rect.height || 800);
     const scale = 3;
+    const computedStyle = window.getComputedStyle(paper);
 
     const wrapper = document.createElement('div');
     wrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
-    wrapper.style.cssText = `width:${width}px;height:${height}px;background:#ffffff;padding:20px;box-sizing:border-box;font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#000000;`;
+    wrapper.style.cssText = `width:${width}px;height:${height}px;background:#ffffff;padding:${computedStyle.padding};box-sizing:border-box;font-family:${computedStyle.fontFamily};color:#000000;`;
     wrapper.innerHTML = paper.innerHTML;
 
     const xhtml = new XMLSerializer().serializeToString(wrapper);
